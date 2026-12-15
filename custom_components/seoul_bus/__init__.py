@@ -18,14 +18,9 @@ PLATFORMS = [Platform.SENSOR, Platform.BUTTON, Platform.SWITCH]
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _warn_stale_station_option(entry)
 
-    async def async_update_data():
+    async def async_fetch_items():
+        """API를 한 번 불러 (필터를 적용한) 노선 목록을 돌려준다. 실패하면 UpdateFailed."""
         conf = {**entry.data, **entry.options}
-        
-        # 스위치가 꺼져있으면 API 호출을 건너뜀
-        if not getattr(coordinator, "api_enabled", False):
-            _LOGGER.debug("Seoul Bus update skipped: Switch is OFF")
-            return {"status": "waiting", "items": coordinator.data.get("items", []) if coordinator.data else []}
-
         api_key = (conf[CONF_API_KEY] or "").strip()
         station_id = (entry_station_id(entry) or "").strip()
 
@@ -47,7 +42,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         # 마지막 업데이트 시간 기록
         coordinator.last_update_success_time = dt_util.now()
-        return {"status": "active", "items": items}
+        return items
+
+    async def async_update_data():
+        # 스위치가 꺼져있으면 API 호출을 건너뜀
+        if not getattr(coordinator, "api_enabled", False):
+            _LOGGER.debug("Seoul Bus update skipped: Switch is OFF")
+            return {"status": "waiting", "items": coordinator.data.get("items", []) if coordinator.data else []}
+
+        return {"status": "active", "items": await async_fetch_items()}
 
     coordinator = DataUpdateCoordinator(
         hass, _LOGGER, name=f"{DOMAIN}_{entry_station_id(entry)}",
@@ -57,6 +60,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     
     # 최초 1회는 데이터를 강제로 불러와서 센서 목록을 생성하고 유지합니다.
     coordinator.api_enabled = True
+    # 새로고침 버튼이 스위치 상태와 관계없이 한 번 조회할 때 쓴다 (정기 업데이트와 표시를 공유하지 않는다)
+    coordinator.async_fetch_items = async_fetch_items
     coordinator.last_update_success_time = dt_util.now()
     
     await coordinator.async_config_entry_first_refresh()
