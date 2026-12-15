@@ -63,10 +63,10 @@ async def test_빈_항목과_공백은_센서를_만들지_않는다(hass, aiocl
         for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         if e.unique_id.endswith("_bus_sensor")
     )
-    assert bus_unique_ids == [
+    assert bus_unique_ids == sorted([
         f"{DOMAIN}_{STATION_ID}_753_bus_sensor",
         f"{DOMAIN}_{STATION_ID}_{ROUTE_NUMBER}_bus_sensor",
-    ]
+    ])
 
 
 def test_include_buses_값은_앞뒤_공백을_지우고_빈_항목과_중복을_뺀다():

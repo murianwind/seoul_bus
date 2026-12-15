@@ -5,6 +5,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.util import slugify
 from .const import DOMAIN, CONF_STATION_ID, CONF_STATION_NAME, CONF_INCLUDE_BUSES
+from .routes import matches_route, parse_bus_targets
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -14,7 +15,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     station_name = entry.data.get(CONF_STATION_NAME) or f"정류장 {station_id}"
     
     include_str = entry.options.get(CONF_INCLUDE_BUSES, entry.data.get(CONF_INCLUDE_BUSES, ""))
-    include_targets = [x.strip() for x in include_str.split(",")] if include_str else []
+    include_targets = parse_bus_targets(include_str)
     
     current_unique_ids = []
     ent_reg = er.async_get(hass) # 엔티티 레지스트리 객체
@@ -143,17 +144,20 @@ class SeoulBusSensor(SeoulBusBase, SensorEntity):
         self._attr_unique_id = unique_id
         self._attr_icon = "mdi:bus-side"
 
+    def _find_item(self):
+        """지정한 값(노선 ID 또는 노선 번호)과 맞는 실시간 항목."""
+        for item in (self.coordinator.data or {}).get("items", []):
+            if matches_route(item, self._bus_route_id):
+                return item
+        return None
+
     @property
     def name(self):
         # 실시간 데이터에서 노선명 업데이트 및 캐싱
-        items = self.coordinator.data.get("items", [])
-        for item in items:
-            if item.get("busRouteId") == self._bus_route_id:
-                new_rt_nm = item.get("rtNm")
-                if new_rt_nm:
-                    self._rt_nm = new_rt_nm
-                    break
-        
+        item = self._find_item()
+        if item and item.get("rtNm"):
+            self._rt_nm = item["rtNm"]
+
         display_nm = self._rt_nm if self._rt_nm else self._bus_route_id
         return f"{display_nm} ({self._station_name})"
 
@@ -161,11 +165,6 @@ class SeoulBusSensor(SeoulBusBase, SensorEntity):
     def state(self):
         if not getattr(self.coordinator, "api_enabled", False):
             return "업데이트 대기중"
-            
-        data = self.coordinator.data or {}
-        items = data.get("items", [])
-        
-        for item in items:
-            if item.get("busRouteId") == self._bus_route_id:
-                return item.get("arrmsg1")
-        return "정보 없음"
+
+        item = self._find_item()
+        return item.get("arrmsg1") if item else "정보 없음"
