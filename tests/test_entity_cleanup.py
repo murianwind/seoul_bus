@@ -31,7 +31,9 @@ async def test_센서_플랫폼이_정리할_때_스위치와_버튼은_지우�
 
 
 async def test_옵션이_있는_항목을_설정해도_스위치와_버튼이_생긴다(hass, aioclient_mock):
-    # Given: 옵션을 저장해 둔 항목이면 (이때 플랫폼 설정 순서가 바뀌어 스위치·버튼이 먼저 등록된다)
+    # Given: 옵션을 저장해 둔 항목이면
+    # (지금 HA 버전에서는 이 조건에서 스위치·버튼이 센서보다 먼저 등록되는 것이 관찰됐다.
+    #  순서를 강제하지는 않으므로 보조 테스트이고, 순서는 위 테스트가 직접 호출로 고정한다)
     aioclient_mock.get(API_URL, text=ok_xml(item_xml("100100344", "7211")))
     entry = make_entry()
     entry.add_to_hass(hass)
@@ -63,3 +65,28 @@ async def test_목록에서_빠진_예전_버스_센서는_여전히_지운다(h
     # Then: 빠진 노선 센서는 지워지고 응답에 온 노선 센서는 남는다
     assert ent_reg.async_get(stale.entity_id) is None
     assert ent_reg.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{STATION_ID}_100100344_bus_sensor")
+
+
+async def test_센서_정리는_도메인으로만_거른다_목록에_없는_스위치_버튼도_남긴다(hass, aioclient_mock):
+    # Given: 설정이 끝난 뒤 같은 config entry에 센서 목록에 없는 스위치·버튼·센서 등록 정보를 더 넣어 두고
+    aioclient_mock.get(API_URL, text=ok_xml(item_xml("100100344", "7211")))
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ent_reg = er.async_get(hass)
+    extra = {
+        domain: ent_reg.async_get_or_create(
+            domain, DOMAIN, f"{DOMAIN}_{STATION_ID}_extra_{domain}", config_entry=entry
+        ).entity_id
+        for domain in ("switch", "button", "sensor")
+    }
+
+    # When: 센서 플랫폼 설정(불필요 엔티티 정리 포함)을 다시 돌리면
+    await sensor.async_setup_entry(hass, entry, lambda entities: None)
+    await hass.async_block_till_done()
+
+    # Then: 스위치·버튼 등록 정보는 남고, 목록에 없는 센서만 지워진다
+    assert ent_reg.async_get(extra["switch"]) is not None
+    assert ent_reg.async_get(extra["button"]) is not None
+    assert ent_reg.async_get(extra["sensor"]) is None
