@@ -8,7 +8,8 @@ from homeassistant.const import CONF_API_KEY, Platform
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import SeoulBusApiError, async_fetch_station_items
-from .const import DOMAIN, CONF_STATION_ID, CONF_INCLUDE_BUSES
+from .const import DOMAIN, CONF_INCLUDE_BUSES
+from .entry_config import station_id as entry_station_id
 from .routes import matches_route, parse_bus_targets
 
 _LOGGER = logging.getLogger(__name__)
@@ -24,7 +25,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             return {"status": "waiting", "items": coordinator.data.get("items", []) if coordinator.data else []}
 
         api_key = (conf[CONF_API_KEY] or "").strip()
-        station_id = (conf[CONF_STATION_ID] or "").strip()
+        station_id = (entry_station_id(entry) or "").strip()
 
         if not api_key:
             raise UpdateFailed(
@@ -47,7 +48,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return {"status": "active", "items": items}
 
     coordinator = DataUpdateCoordinator(
-        hass, _LOGGER, name=f"{DOMAIN}_{entry.data[CONF_STATION_ID]}",
+        hass, _LOGGER, name=f"{DOMAIN}_{entry_station_id(entry)}",
         update_method=async_update_data,
         update_interval=timedelta(seconds=60),
     )
