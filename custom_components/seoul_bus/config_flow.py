@@ -44,6 +44,10 @@ class SeoulBusOptionsFlowHandler(config_entries.OptionsFlow):
             if not user_input.get(CONF_API_KEY):
                 existing = {**self._config_entry.data, **self._config_entry.options}
                 user_input[CONF_API_KEY] = existing.get(CONF_API_KEY, "")
+            # 정류장 번호는 옵션에서 바꾸지 않는다. 바꾸면 조회는 새 정류장인데
+            # entity_id·unique_id·기기는 처음 정류장이라 서로 어긋난다.
+            # 다른 정류장은 통합 구성요소를 새로 추가해서 쓴다.
+            # 저장하는 옵션은 user_input으로 통째로 바뀌므로 예전 버전이 남긴 값도 함께 빠진다.
             return self.async_create_entry(title="", data=user_input)
 
         conf = {**self._config_entry.data, **self._config_entry.options}
@@ -51,7 +55,6 @@ class SeoulBusOptionsFlowHandler(config_entries.OptionsFlow):
             step_id="init",
             data_schema=vol.Schema({
                 vol.Required(CONF_API_KEY, default=conf.get(CONF_API_KEY, "")): selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
-                vol.Required(CONF_STATION_ID, default=conf.get(CONF_STATION_ID, "")): str,
                 vol.Optional(CONF_STATION_NAME, default=conf.get(CONF_STATION_NAME, "")): str,
                 vol.Optional(CONF_INCLUDE_BUSES, default=conf.get(CONF_INCLUDE_BUSES, "")): str,
             }),

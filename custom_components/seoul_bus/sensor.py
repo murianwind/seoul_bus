@@ -5,15 +5,16 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.util import slugify
-from .const import DOMAIN, CONF_STATION_ID, CONF_STATION_NAME, CONF_INCLUDE_BUSES
+from .const import DOMAIN, CONF_INCLUDE_BUSES
+from .entry_config import station_id as entry_station_id, station_name as entry_station_name
 from .routes import matches_route, parse_bus_targets
 
 _LOGGER = logging.getLogger(__name__)
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
-    station_id = entry.data[CONF_STATION_ID]
-    station_name = entry.data.get(CONF_STATION_NAME) or f"정류장 {station_id}"
+    station_id = entry_station_id(entry)
+    station_name = entry_station_name(entry)
     
     include_str = entry.options.get(CONF_INCLUDE_BUSES, entry.data.get(CONF_INCLUDE_BUSES, ""))
     include_targets = parse_bus_targets(include_str)

@@ -8,13 +8,16 @@ from homeassistant.const import CONF_API_KEY, Platform
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import SeoulBusApiError, async_fetch_station_items
-from .const import DOMAIN, CONF_STATION_ID, CONF_INCLUDE_BUSES
+from .const import DOMAIN, CONF_INCLUDE_BUSES, CONF_STATION_ID
+from .entry_config import station_id as entry_station_id
 from .routes import matches_route, parse_bus_targets
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.SENSOR, Platform.BUTTON, Platform.SWITCH]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    _warn_stale_station_option(entry)
+
     async def async_update_data():
         conf = {**entry.data, **entry.options}
         
@@ -24,7 +27,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             return {"status": "waiting", "items": coordinator.data.get("items", []) if coordinator.data else []}
 
         api_key = (conf[CONF_API_KEY] or "").strip()
-        station_id = (conf[CONF_STATION_ID] or "").strip()
+        station_id = (entry_station_id(entry) or "").strip()
 
         if not api_key:
             raise UpdateFailed(
@@ -47,7 +50,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return {"status": "active", "items": items}
 
     coordinator = DataUpdateCoordinator(
-        hass, _LOGGER, name=f"{DOMAIN}_{entry.data[CONF_STATION_ID]}",
+        hass, _LOGGER, name=f"{DOMAIN}_{entry_station_id(entry)}",
         update_method=async_update_data,
         update_interval=timedelta(seconds=60),
     )
@@ -69,3 +72,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+def _warn_stale_station_option(entry: ConfigEntry) -> None:
+    """예전 버전이 옵션에 다른 정류장 번호를 남겼으면, 이제 쓰지 않는다고 알린다."""
+    stale = str(entry.options.get(CONF_STATION_ID) or "").strip()
+    current = str(entry_station_id(entry)).strip()
+    if stale and stale != current:
+        _LOGGER.warning(
+            "옵션에 저장된 정류장 번호 %s는 더 이상 쓰지 않고, 처음 설정한 정류장 번호 %s로 조회합니다. "
+            "%s 정류장을 보려면 통합구성요소를 새로 추가하세요. 옵션을 한 번 저장하면 이 경고는 나오지 않습니다.",
+            stale, current, stale,
+        )

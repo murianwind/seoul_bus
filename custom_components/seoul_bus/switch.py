@@ -2,12 +2,13 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.util import slugify
-from .const import DOMAIN, CONF_STATION_ID, CONF_STATION_NAME
+from .const import DOMAIN
+from .entry_config import station_id as entry_station_id, station_name as entry_station_name
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
-    station_id = entry.data[CONF_STATION_ID]
-    station_name = entry.data.get(CONF_STATION_NAME) or f"정류장 {station_id}"
+    station_id = entry_station_id(entry)
+    station_name = entry_station_name(entry)
     
     async_add_entities([SeoulBusActiveSwitch(coordinator, station_id, station_name)])
 
