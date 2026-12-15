@@ -1,0 +1,72 @@
+"""정류장 하나의 도착 정보를 갱신하는 코디네이터."""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_API_KEY
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .api import SeoulBusApiError, async_fetch_station_items
+from .const import CONF_INCLUDE_BUSES, DOMAIN
+from .entry_config import station_id as entry_station_id
+from .routes import matches_route, parse_bus_targets
+
+_LOGGER = logging.getLogger(__name__)
+UPDATE_INTERVAL = timedelta(seconds=60)
+
+
+class SeoulBusCoordinator(DataUpdateCoordinator[dict]):
+    """정기 업데이트는 스위치(api_enabled)가 켜져 있을 때만 API를 부른다.
+
+    data는 {"status": "active"|"waiting", "items": [...]} 형태이고,
+    새로고침 버튼이 넣은 결과에는 "by_button": True가 붙는다.
+    """
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN}_{entry_station_id(entry)}",
+            update_interval=UPDATE_INTERVAL,
+        )
+        # 스위치 상태. 스위치의 상태 복원이 실제 값을 넣는다.
+        self.api_enabled: bool = False
+        self.last_update_success_time: datetime = dt_util.now()
+
+    async def async_fetch_items(self) -> list[dict]:
+        """API를 한 번 불러 (필터를 적용한) 노선 목록을 돌려준다. 실패하면 UpdateFailed.
+
+        새로고침 버튼도 스위치 상태와 관계없이 이 메서드로 한 번 조회한다.
+        """
+        entry = self.config_entry
+        conf = {**entry.data, **entry.options}
+        api_key = (conf.get(CONF_API_KEY) or "").strip()
+        station_id = (entry_station_id(entry) or "").strip()
+
+        if not api_key:
+            raise UpdateFailed(
+                "API 키가 비어 있습니다. 통합 구성 요소의 '옵션'에서 API 키를 다시 확인/저장해 주세요."
+            )
+        try:
+            items = await async_fetch_station_items(async_get_clientsession(self.hass), api_key, station_id)
+        except SeoulBusApiError as err:
+            raise UpdateFailed(str(err)) from None
+
+        targets = parse_bus_targets(conf.get(CONF_INCLUDE_BUSES))
+        if targets:
+            items = [i for i in items if any(matches_route(i, t) for t in targets)]
+
+        self.last_update_success_time = dt_util.now()
+        return items
+
+    async def _async_update_data(self) -> dict:
+        if not self.api_enabled:
+            _LOGGER.debug("Seoul Bus update skipped: Switch is OFF")
+            return {"status": "waiting", "items": (self.data or {}).get("items", [])}
+        return {"status": "active", "items": await self.async_fetch_items()}
