@@ -1,0 +1,4 @@
+# 로컬·CI 테스트용. HA 버전은 이 패키지가 고정합니다.
+pytest-homeassistant-custom-component==0.13.316
+# manifest.json의 requirements와 같은 버전
+xmltodict==0.13.0
