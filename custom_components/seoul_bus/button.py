@@ -1,5 +1,7 @@
 from homeassistant.components.button import ButtonEntity
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import slugify
 from .const import DOMAIN
 from .entry_config import station_id as entry_station_id, station_name as entry_station_name
@@ -35,11 +37,14 @@ class SeoulBusRefreshButton(ButtonEntity):
     async def async_press(self) -> None:
         """버튼을 누르면 스위치 상태와 관계없이 바로 한 번 조회합니다.
 
-        async_request_refresh는 디바운스되어 연달아 누르면 무시될 수 있으므로 async_refresh를 쓴다.
-        스위치가 꺼져 있으면 조회 결과는 다음 정기 업데이트(1분 뒤)까지 보이고, 그때 다시 '업데이트 대기중'이 된다.
+        정기 업데이트(스위치가 꺼져 있으면 조회하지 않음)와 따로, 누를 때마다 직접 조회하고
+        결과를 코디네이터에 넣는다. 스위치가 꺼져 있으면 이 결과(by_button)는 다음 정기 업데이트
+        (1분 뒤)까지 보이고, 그때 다시 '업데이트 대기중'이 된다. 실패하면 이전 값을 유지하고 오류를 알린다.
         """
-        self._coordinator.refresh_once = True
         try:
-            await self._coordinator.async_refresh()
-        finally:
-            self._coordinator.refresh_once = False
+            items = await self._coordinator.async_fetch_items()
+        except UpdateFailed as err:
+            raise HomeAssistantError(f"서울 버스 정보 새로고침 실패: {err}") from None
+        self._coordinator.async_set_updated_data(
+            {"status": "active", "items": items, "by_button": True}
+        )
