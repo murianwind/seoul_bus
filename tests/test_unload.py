@@ -6,7 +6,7 @@ from homeassistant.config_entries import ConfigEntryState
 from custom_components.seoul_bus.const import CONF_STATION_ID, DOMAIN
 from custom_components.seoul_bus.coordinator import SeoulBusCoordinator
 
-from .conftest import API_URL, STATION_ID, item_xml, make_entry, ok_xml
+from .conftest import API_URL, STATION_ID, item_xml, make_entry, ok_xml, result_xml
 
 SWITCH = f"switch.{DOMAIN}_{STATION_ID}_api_active"
 BUTTON = f"button.{DOMAIN}_{STATION_ID}_refresh"
@@ -147,3 +147,24 @@ async def test_버튼_결과는_코디네이터_메서드가_만든다(hass, aio
     # Then: 버튼 결과 형식으로 데이터가 바뀐다
     assert coordinator.data["by_button"] is True
     assert coordinator.data["status"] == "active"
+
+
+async def test_정기_갱신이_실패한_뒤_스위치를_끄면_조회_없이_이전_노선을_유지한다(hass, aioclient_mock):
+    # Given: 스위치를 켠 상태에서 정기 갱신이 실패해 이전 값이 남아 있고
+    aioclient_mock.get(API_URL, text=ok_xml(item_xml("100100344", "7211")))
+    coordinator = await _setup(hass, make_entry())
+    coordinator.api_enabled = True
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, text=result_xml("1", "시스템 오류가 발생하였습니다"))
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success is False
+    calls = aioclient_mock.call_count
+
+    # When: 스위치를 끄고 갱신하면
+    coordinator.api_enabled = False
+    await coordinator.async_refresh()
+
+    # Then: 조회하지 않고 대기 상태로 이전 노선 목록을 유지한다
+    assert aioclient_mock.call_count == calls
+    assert coordinator.data["status"] == "waiting"
+    assert [i["busRouteId"] for i in coordinator.data["items"]] == ["100100344"]
