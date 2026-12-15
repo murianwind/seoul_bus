@@ -30,34 +30,28 @@ async def async_setup_entry(hass, entry, async_add_entities):
     
     added_bus_ids = set()
 
-    # 버스 센서 생성 로직
-    for bus_id in include_targets:
-        bus_unique_id = f"{DOMAIN}_{station_id}_{bus_id}_bus_sensor"
-        if bus_unique_id not in added_bus_ids:
-            # [수정된 부분] 존재하지 않는 함수 대신 올바른 순서로 엔티티 정보 추출
-            # 1. unique_id를 통해 entity_id(예: sensor.seoul_bus_07267_100100203)를 찾음
-            target_entity_id = ent_reg.async_get_entity_id("sensor", DOMAIN, bus_unique_id)
-            
-            last_known_nm = None
-            if target_entity_id:
-                # 2. entity_id가 존재하면 레지스트리에서 상세 entry 정보를 가져옴
-                existing_entry = ent_reg.async_get(target_entity_id)
-                if existing_entry and existing_entry.original_name:
-                    # 기존 이름 "2230 (중랑구청)"에서 노선번호 "2230"만 분리
-                    last_known_nm = existing_entry.original_name.split(" (")[0]
+    def add_bus_sensor(bus_id, item=None):
+        bus_unique_id = _bus_unique_id(station_id, bus_id)
+        if bus_unique_id in added_bus_ids:
+            return
+        entities.append(SeoulBusSensor(
+            coordinator, entry, item, station_id, station_name, bus_unique_id, bus_id,
+            _last_known_name(ent_reg, bus_unique_id),
+        ))
+        current_unique_ids.append(bus_unique_id)
+        added_bus_ids.add(bus_unique_id)
 
-            entities.append(SeoulBusSensor(coordinator, entry, None, station_id, station_name, bus_unique_id, bus_id, last_known_nm))
-            current_unique_ids.append(bus_unique_id)
-            added_bus_ids.add(bus_unique_id)
-
-    if not include_targets and coordinator.data and "items" in coordinator.data:
-        for item in coordinator.data["items"]:
-            bus_route_id = item.get("busRouteId")
-            bus_unique_id = f"{DOMAIN}_{station_id}_{bus_route_id}_bus_sensor"
-            if bus_unique_id not in added_bus_ids:
-                entities.append(SeoulBusSensor(coordinator, entry, item, station_id, station_name, bus_unique_id, bus_route_id))
-                current_unique_ids.append(bus_unique_id)
-                added_bus_ids.add(bus_unique_id)
+    items = (coordinator.data or {}).get("items") or []
+    if include_targets:
+        for bus_id in include_targets:
+            add_bus_sensor(bus_id)
+    elif items:
+        for item in items:
+            add_bus_sensor(item.get("busRouteId"), item)
+    else:
+        # 운행 종료 등으로 목록이 비면 기존 버스 센서를 지우지 않고 그대로 다시 만든다.
+        for bus_id in _registered_bus_ids(ent_reg, entry.entry_id, station_id):
+            add_bus_sensor(bus_id)
 
     # 불필요 엔티티 삭제
     registered_entities = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
@@ -66,6 +60,34 @@ async def async_setup_entry(hass, entry, async_add_entities):
             ent_reg.async_remove(entity_entry.entity_id)
 
     async_add_entities(entities)
+
+_BUS_UNIQUE_ID_SUFFIX = "_bus_sensor"
+
+
+def _bus_unique_id(station_id, bus_id):
+    return f"{DOMAIN}_{station_id}_{bus_id}{_BUS_UNIQUE_ID_SUFFIX}"
+
+
+def _last_known_name(ent_reg, bus_unique_id):
+    """레지스트리에 남은 이름 "2230 (중랑구청)"에서 노선 번호 "2230"을 꺼낸다."""
+    entity_id = ent_reg.async_get_entity_id("sensor", DOMAIN, bus_unique_id)
+    existing = ent_reg.async_get(entity_id) if entity_id else None
+    if existing and existing.original_name:
+        return existing.original_name.split(" (")[0]
+    return None
+
+
+def _registered_bus_ids(ent_reg, entry_id, station_id):
+    """이 항목으로 등록된 버스 센서들의 노선 ID."""
+    prefix = f"{DOMAIN}_{station_id}_"
+    return [
+        entity.unique_id[len(prefix):-len(_BUS_UNIQUE_ID_SUFFIX)]
+        for entity in er.async_entries_for_config_entry(ent_reg, entry_id)
+        if entity.domain == "sensor"
+        and entity.unique_id.startswith(prefix)
+        and entity.unique_id.endswith(_BUS_UNIQUE_ID_SUFFIX)
+    ]
+
 
 class SeoulBusBase(CoordinatorEntity):
     def __init__(self, coordinator, entry, station_id, station_name):
