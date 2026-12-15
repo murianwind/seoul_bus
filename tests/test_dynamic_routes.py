@@ -1,7 +1,7 @@
 """필터 없이 쓸 때 새로 보이는 노선의 센서를 실행 중에 추가하는 동작을 고정한다 (#5)."""
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.seoul_bus.const import DOMAIN
+from custom_components.seoul_bus.const import CONF_INCLUDE_BUSES, DOMAIN
 
 from .conftest import API_URL, STATION_ID, item_xml, make_entry, ok_xml, result_xml
 
@@ -95,5 +95,50 @@ async def test_설정을_내린_뒤에는_새_노선이_와도_센서를_추가�
     coordinator.async_set_updated_data({"status": "active", "items": [{"busRouteId": "100100118", "rtNm": "753"}]})
     await hass.async_block_till_done()
 
-    # Then: 새 센서는 생기지 않는다
+    # Then: 코디네이터에 남은 리스너가 없고, 새 센서도 생기지 않는다
+    assert not coordinator._listeners
     assert f"{DOMAIN}_{STATION_ID}_100100118_bus_sensor" not in _bus_unique_ids(hass, entry)
+
+
+async def test_실행_중_빠졌던_노선이_다시_오면_같은_센서를_그대로_쓴다(hass, aioclient_mock):
+    # Given: 필터 없이 두 노선으로 설정이 끝났고
+    entry, coordinator = await _setup(
+        hass, aioclient_mock, ok_xml(item_xml("100100344", "7211") + item_xml("100100118", "753"))
+    )
+    entity_id = f"sensor.{DOMAIN}_{STATION_ID}_100100118"
+
+    # When: 다음 갱신에 한 노선만 오면
+    await _refresh_with(hass, aioclient_mock, coordinator, ok_xml(item_xml("100100344", "7211")))
+
+    # Then: 빠진 노선 센서는 지워지지 않고 '정보 없음'이다
+    assert hass.states.get(entity_id).state == "정보 없음"
+
+    # When: 그 노선이 다시 오면
+    await _refresh_with(
+        hass, aioclient_mock, coordinator,
+        ok_xml(item_xml("100100344", "7211") + item_xml("100100118", "753", "1분후[1번째 전]")),
+    )
+
+    # Then: 같은 entity_id의 센서가 도착 정보를 보여주고, 센서가 중복되지 않는다
+    assert hass.states.get(entity_id).state == "1분후[1번째 전]"
+    assert _bus_unique_ids(hass, entry) == sorted([
+        f"{DOMAIN}_{STATION_ID}_100100344_bus_sensor",
+        f"{DOMAIN}_{STATION_ID}_100100118_bus_sensor",
+    ])
+
+
+async def test_필터를_지정했으면_필터에_없는_노선이_와도_센서를_추가하지_않는다(hass, aioclient_mock):
+    # Given: include_buses로 한 노선만 지정해 설정했고
+    aioclient_mock.get(API_URL, text=ok_xml(item_xml("100100344", "7211")))
+    entry = make_entry(**{CONF_INCLUDE_BUSES: "7211"})
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+
+    # When: 필터를 거치지 않은 다른 노선 데이터가 코디네이터에 들어와도
+    coordinator.async_set_updated_data({"status": "active", "items": [{"busRouteId": "100100118", "rtNm": "753"}]})
+    await hass.async_block_till_done()
+
+    # Then: 지정한 노선 센서만 있다
+    assert _bus_unique_ids(hass, entry) == [f"{DOMAIN}_{STATION_ID}_7211_bus_sensor"]
