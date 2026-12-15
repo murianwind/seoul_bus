@@ -94,7 +94,8 @@ async def async_fetch_station_items(
     if code in RESULT_EMPTY_CODES:
         return []
     if code != RESULT_OK:
-        raise fail(f"API 결과 코드 {code or '없음'}: {header.get('headerMsg') or ''}")
+        message = (header.get("headerMsg") or "").strip()
+        raise fail(f"API 결과 코드 {code or '없음'}" + (f": {message}" if message else ""))
 
     items = (result.get("msgBody") or {}).get("itemList") or []
     return items if isinstance(items, list) else [items]

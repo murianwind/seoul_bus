@@ -9,11 +9,13 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from custom_components.seoul_bus.api import SeoulBusApiError, async_fetch_station_items
-from custom_components.seoul_bus.const import DOMAIN
+from custom_components.seoul_bus.const import CONF_INCLUDE_BUSES, DOMAIN
+from custom_components.seoul_bus.sensor import _bus_unique_id, _registered_bus_ids
 
 from .conftest import API_URL, DECODED_KEY, STATION_ID, item_xml, make_entry, ok_xml, result_xml
 
 BUS_ROUTE_ID = "100100344"
+# 기존 설치의 엔티티와 맞아야 하므로 형식을 문자열로 고정한다.
 BUS_UNIQUE_ID = f"{DOMAIN}_{STATION_ID}_{BUS_ROUTE_ID}_bus_sensor"
 BUS_ENTITY_ID = f"sensor.{DOMAIN}_{STATION_ID}_{BUS_ROUTE_ID}"
 
@@ -134,3 +136,83 @@ async def test_필터_없이_빈_목록이면_기존_버스_센서를_지우지_
     state = hass.states.get(BUS_ENTITY_ID)
     assert state is not None
     assert state.name == "7211 (불광역)"
+
+
+async def test_결과_코드_앞뒤_공백은_무시한다(hass, aioclient_mock):
+    # Given: 결과 코드가 " 0 "처럼 공백을 품고 오면
+    aioclient_mock.get(API_URL, text=result_xml(" 0 ", "정상", item_xml(BUS_ROUTE_ID, "7211")))
+
+    # When: 조회하면
+    items = await async_fetch_station_items(async_get_clientsession(hass), DECODED_KEY, STATION_ID)
+
+    # Then: 정상 응답으로 받는다
+    assert [i["busRouteId"] for i in items] == [BUS_ROUTE_ID]
+
+
+async def test_결과_코드만_빠진_응답은_오류이고_메시지가_빈_콜론으로_끝나지_않는다(hass, aioclient_mock):
+    # Given: msgHeader는 있지만 headerCd와 headerMsg가 없는 응답이면
+    aioclient_mock.get(
+        API_URL, text="<ServiceResult><msgHeader><itemCount>0</itemCount></msgHeader><msgBody/></ServiceResult>"
+    )
+
+    # When: 조회하면
+    with pytest.raises(SeoulBusApiError) as excinfo:
+        await async_fetch_station_items(async_get_clientsession(hass), DECODED_KEY, STATION_ID)
+
+    # Then: 코드가 없다는 오류이고, 빈 메시지를 붙이지 않는다
+    assert str(excinfo.value) == "API 결과 코드 없음"
+
+
+async def test_필터를_지정했으면_빈_목록이어도_지정한_노선_센서가_모두_남는다(hass, aioclient_mock):
+    # Given: 두 노선을 필터로 지정했고, 운행 종료(8)로 빈 목록이 오면
+    aioclient_mock.get(API_URL, text=result_xml("8", "운행 종료"))
+    entry = make_entry(**{CONF_INCLUDE_BUSES: f"{BUS_ROUTE_ID}, 100100118"})
+    entry.add_to_hass(hass)
+
+    # When: 설정하면
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Then: 지정한 두 노선의 센서가 모두 있다
+    registry = er.async_get(hass)
+    assert registry.async_get(BUS_ENTITY_ID) is not None
+    assert registry.async_get(f"sensor.{DOMAIN}_{STATION_ID}_100100118") is not None
+
+
+async def test_필터_없이_일부_노선만_오면_빠진_노선_센서는_지금은_지워진다(hass, aioclient_mock):
+    # 알려진 한계: 빈 목록일 때만 지킨다. 일부 노선만 오면(막차가 끝난 노선이 빠진 경우 등)
+    # 빠진 노선의 센서는 설정 때 지워진다. 다음에 다시 불러올 때 그 노선이 오면 같은 entity_id로 다시 만들어진다.
+    # Given: 필터 없이 쓰던 정류장에 두 노선 센서가 등록돼 있고, 한 노선만 오면
+    aioclient_mock.get(API_URL, text=ok_xml(item_xml("100100118", "753")))
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    _register_bus_sensor(hass, entry)
+
+    # When: 설정하면
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Then: 온 노선의 센서만 남는다
+    registry = er.async_get(hass)
+    assert registry.async_get(f"sensor.{DOMAIN}_{STATION_ID}_100100118") is not None
+    assert registry.async_get(BUS_ENTITY_ID) is None
+
+
+async def test_등록된_버스_센서의_노선_ID는_만들_때의_규칙으로_되돌려_읽는다(hass):
+    # Given: 버스 센서 두 개와 상태·마지막 업데이트 센서가 등록돼 있으면
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    for unique_id in (
+        _bus_unique_id(STATION_ID, BUS_ROUTE_ID),
+        _bus_unique_id(STATION_ID, "7211"),
+        f"{DOMAIN}_{STATION_ID}_status_sensor",
+        f"{DOMAIN}_{STATION_ID}_last_update_sensor",
+    ):
+        registry.async_get_or_create("sensor", DOMAIN, unique_id, config_entry=entry)
+
+    # When: 등록된 버스 센서의 노선 ID를 읽으면
+    bus_ids = _registered_bus_ids(registry, entry.entry_id, STATION_ID)
+
+    # Then: 만들 때 쓴 노선 ID 두 개만 그대로 나온다
+    assert sorted(bus_ids) == sorted([BUS_ROUTE_ID, "7211"])

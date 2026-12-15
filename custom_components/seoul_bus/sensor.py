@@ -50,6 +50,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
             add_bus_sensor(item.get("busRouteId"), item)
     else:
         # 운행 종료 등으로 목록이 비면 기존 버스 센서를 지우지 않고 그대로 다시 만든다.
+        # 일부 노선만 온 경우(막차가 끝난 노선이 빠진 경우 등)에는 빠진 노선의 센서가
+        # 아래에서 지워진다. 다음에 다시 불러올 때 그 노선이 오면 같은 entity_id로 다시 만들어진다.
         for bus_id in _registered_bus_ids(ent_reg, entry.entry_id, station_id):
             add_bus_sensor(bus_id)
 
