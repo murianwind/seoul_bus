@@ -88,3 +88,36 @@ async def test_설정_중_조회가_실패해도_로그에_키가_남지_않는�
     # Then: 다시 시도 상태가 되고, 로그 어디에도 키가 없다
     assert entry.state is ConfigEntryState.SETUP_RETRY
     _assert_key_hidden(caplog.text)
+
+
+@pytest.mark.parametrize(
+    "leaked_form",
+    ["abc%2bdef%2fghi%3d%3d", "abc+def%2Fghi%3D%3D", "serviceKey%3Dabc%2Bdef"],
+    ids=["소문자hex", "quote_plus", "인코딩된_serviceKey"],
+)
+async def test_다른_인코딩_형태로_키가_섞여도_가린다(hass, aioclient_mock, leaked_form):
+    # Given: 예외 메시지에 소문자 hex, quote_plus, 인코딩된 serviceKey= 형태로 키가 들어 있고
+    aioclient_mock.get(API_URL, exc=aiohttp.ClientError(f"boom {leaked_form} end"))
+    session = async_get_clientsession(hass)
+
+    # When: 조회가 실패하면
+    with pytest.raises(SeoulBusApiError) as err:
+        await async_fetch_station_items(session, DECODED_KEY, STATION_ID)
+
+    # Then: 어떤 형태로도 키가 남지 않는다
+    message = str(err.value)
+    assert leaked_form not in message
+    assert "abc" not in message.replace(MASK, "")
+
+
+async def test_응답이_제한_시간_안에_오지_않으면_타임아웃임을_알_수_있다(hass, aioclient_mock):
+    # Given: 서버 응답이 제한 시간 안에 오지 않고
+    aioclient_mock.get(API_URL, exc=TimeoutError())
+    session = async_get_clientsession(hass)
+
+    # When: 조회하면
+    with pytest.raises(SeoulBusApiError) as err:
+        await async_fetch_station_items(session, DECODED_KEY, STATION_ID)
+
+    # Then: 타임아웃이라는 것과 제한 시간이 메시지에 드러난다
+    assert "15초" in str(err.value)

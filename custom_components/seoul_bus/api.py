@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from urllib.parse import quote, unquote
+from urllib.parse import quote, quote_plus, unquote
 
 import aiohttp
 import xmltodict
@@ -14,7 +14,10 @@ API_URL = "http://ws.bus.go.kr/api/rest/stationinfo/getStationByUid"
 REQUEST_TIMEOUT_SECONDS = 15
 MASK = "********"
 _SNIPPET_LENGTH = 200
-_SERVICE_KEY_IN_TEXT = re.compile(r"(serviceKey=)[^&\s'\"<>)]*", re.IGNORECASE)
+# serviceKey= 와 그 인코딩 형태(serviceKey%3D) 뒤의 값
+_SERVICE_KEY_IN_TEXT = re.compile(r"(serviceKey(?:=|%3D))[^&\s'\"<>)]*", re.IGNORECASE)
+# 퍼센트 인코딩에서 그대로 둘 수 있는 문자 조합 (aiohttp/yarl, quote 등 구현마다 다름)
+_SAFE_CHAR_SETS = ("", "/", "+", "+/")
 
 
 class SeoulBusApiError(Exception):
@@ -26,22 +29,30 @@ def normalize_service_key(api_key: str) -> str:
     return unquote((api_key or "").strip())
 
 
+def _key_forms(api_key: str) -> set[str]:
+    """키가 문자열에 나타날 수 있는 형태들."""
+    raw = (api_key or "").strip()
+    forms: set[str] = set()
+    for key in {raw, normalize_service_key(api_key)}:
+        forms.add(key)
+        forms.add(key.replace("+", " "))
+        forms.add(quote_plus(key))
+        forms.update(quote(key, safe=safe) for safe in _SAFE_CHAR_SETS)
+        forms.add(URL(API_URL).with_query({"serviceKey": key}).raw_query_string.split("=", 1)[1])
+    return {form for form in forms if form}
+
+
 def mask_service_key(text: str, api_key: str) -> str:
-    """문자열에 들어 있을 수 있는 키의 모든 형태를 가린다."""
-    key = normalize_service_key(api_key)
+    """문자열에 들어 있을 수 있는 키의 모든 형태를 가린다.
+
+    퍼센트 인코딩의 대소문자(%2B/%2b) 차이도 가리도록 대소문자를 구분하지 않는다.
+    """
     masked = _SERVICE_KEY_IN_TEXT.sub(rf"\g<1>{MASK}", text)
-    if not key:
+    forms = sorted(_key_forms(api_key), key=len, reverse=True)
+    if not forms:
         return masked
-    forms = {
-        (api_key or "").strip(),
-        key,
-        quote(key, safe=""),
-        quote(key, safe="/"),
-        URL(API_URL).with_query({"serviceKey": key}).raw_query_string.split("=", 1)[1],
-    }
-    for form in sorted(filter(None, forms), key=len, reverse=True):
-        masked = masked.replace(form, MASK)
-    return masked
+    pattern = re.compile("|".join(re.escape(form) for form in forms), re.IGNORECASE)
+    return pattern.sub(MASK, masked)
 
 
 async def async_fetch_station_items(
@@ -58,7 +69,10 @@ async def async_fetch_station_items(
             async with session.get(API_URL, params=params) as response:
                 status = response.status
                 text = await response.text()
+    except TimeoutError:
+        raise fail(f"API 응답 시간 초과({REQUEST_TIMEOUT_SECONDS}초)") from None
     except Exception as err:  # noqa: BLE001 - 어떤 예외든 키를 가린 메시지로 바꾼다
+        # 원래 예외에는 키가 든 주소가 있을 수 있어 체인에 남기지 않고, 타입 이름만 남긴다.
         raise fail(f"API 요청 실패({type(err).__name__}): {err}") from None
 
     snippet = text[:_SNIPPET_LENGTH]
