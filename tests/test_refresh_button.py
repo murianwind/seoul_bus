@@ -92,6 +92,24 @@ async def test_버튼으로_조회하다_실패하면_오류를_알리고_이전
     assert aioclient_mock.call_count == 1
 
 
+async def test_API_키가_비어_있으면_버튼은_오류를_알리고_조회하지_않으며_이전_값을_유지한다(hass, aioclient_mock):
+    # Given: 스위치가 꺼진 채 설정된 뒤 API 키가 비게 되었으면 (다시 불러오지 않도록 업데이트 리스너는 뗀다)
+    coordinator = await _setup_switch_off(hass, aioclient_mock)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    items_before = coordinator.data["items"]
+    calls_before = aioclient_mock.call_count
+    entry.update_listeners.clear()
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "api_key": ""})
+
+    # When: 버튼을 누르면
+    with pytest.raises(HomeAssistantError, match="API 키가 비어 있습니다"):
+        await _press(hass)
+
+    # Then: API를 부르지 않고 이전 값을 유지한다
+    assert aioclient_mock.call_count == calls_before
+    assert coordinator.data["items"] == items_before
+
+
 async def test_정기_업데이트가_응답을_기다리는_동안_스위치를_끄면_도착_정보를_보여주지_않는다(hass, aioclient_mock):
     # Given: 스위치가 켜져 있고, 정기 업데이트가 응답을 기다리는 사이에 사용자가 스위치를 끄면
     coordinator = await _setup_switch_off(hass, aioclient_mock)
