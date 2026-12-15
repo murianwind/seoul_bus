@@ -27,8 +27,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
     current_unique_ids.extend([status_id, update_id])
     
     entities = [
-        SeoulBusStationSensor(coordinator, entry, station_id, station_name, status_id),
-        SeoulBusLastUpdateSensor(coordinator, entry, station_id, station_name, update_id)
+        SeoulBusStationSensor(coordinator, station_id, station_name, status_id),
+        SeoulBusLastUpdateSensor(coordinator, station_id, station_name, update_id)
     ]
     
     added_bus_ids = set()
@@ -43,7 +43,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         current_unique_ids.append(bus_unique_id)
         added_bus_ids.add(bus_unique_id)
         return SeoulBusSensor(
-            coordinator, entry, item, station_id, station_name, bus_unique_id, bus_id,
+            coordinator, item, station_id, station_name, bus_unique_id, bus_id,
             _last_known_name(ent_reg, bus_unique_id),
         )
 
@@ -116,7 +116,7 @@ def _registered_bus_ids(ent_reg, entry_id, station_id):
 
 
 class SeoulBusBase(CoordinatorEntity):
-    def __init__(self, coordinator, entry, station_id, station_name):
+    def __init__(self, coordinator, station_id, station_name):
         super().__init__(coordinator)
         self._station_id = station_id
         self._station_name = station_name
@@ -130,8 +130,8 @@ class SeoulBusBase(CoordinatorEntity):
         )
 
 class SeoulBusStationSensor(SeoulBusBase, SensorEntity):
-    def __init__(self, coordinator, entry, station_id, station_name, unique_id):
-        super().__init__(coordinator, entry, station_id, station_name)
+    def __init__(self, coordinator, station_id, station_name, unique_id):
+        super().__init__(coordinator, station_id, station_name)
         self.entity_id = f"sensor.{DOMAIN}_{slugify(station_id)}"
         self._attr_unique_id = unique_id
         self._attr_name = f"{station_name} 상태"
@@ -144,8 +144,8 @@ class SeoulBusStationSensor(SeoulBusBase, SensorEntity):
         return "업데이트 대기중"
 
 class SeoulBusLastUpdateSensor(SeoulBusBase, SensorEntity):
-    def __init__(self, coordinator, entry, station_id, station_name, unique_id):
-        super().__init__(coordinator, entry, station_id, station_name)
+    def __init__(self, coordinator, station_id, station_name, unique_id):
+        super().__init__(coordinator, station_id, station_name)
         self.entity_id = f"sensor.{DOMAIN}_{slugify(station_id)}_last_update"
         self._attr_unique_id = unique_id
         self._attr_name = f"{station_name} 마지막 업데이트"
@@ -157,8 +157,8 @@ class SeoulBusLastUpdateSensor(SeoulBusBase, SensorEntity):
         return self.coordinator.last_update_success_time
 
 class SeoulBusSensor(SeoulBusBase, SensorEntity):
-    def __init__(self, coordinator, entry, item, station_id, station_name, unique_id, bus_route_id, last_known_nm=None):
-        super().__init__(coordinator, entry, station_id, station_name)
+    def __init__(self, coordinator, item, station_id, station_name, unique_id, bus_route_id, last_known_nm=None):
+        super().__init__(coordinator, station_id, station_name)
         self._bus_route_id = bus_route_id
         # 메모리에 노선번호 저장 (API 데이터 우선 > 레지스트리 기록 우선 > 없으면 ID)
         self._rt_nm = (item.get("rtNm") if item else None) or last_known_nm
