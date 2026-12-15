@@ -18,13 +18,18 @@ _SNIPPET_LENGTH = 200
 _SERVICE_KEY_IN_TEXT = re.compile(r"(serviceKey(?:=|%3D))[^&\s'\"<>)]*", re.IGNORECASE)
 # 퍼센트 인코딩에서 그대로 둘 수 있는 문자 조합 (aiohttp/yarl, quote 등 구현마다 다름)
 _SAFE_CHAR_SETS = ("", "/", "+", "+/")
-# 결과 코드(msgHeader.headerCd): 0 정상, 4 노선 없음, 8 운행 종료. 나머지는 오류다.
+# 결과 코드(msgHeader.headerCd): 0 정상, 3 정류소 없음, 4 노선 없음, 8 운행 종료. 나머지는 오류다.
 RESULT_OK = "0"
+RESULT_STATION_NOT_FOUND = "3"
 RESULT_EMPTY_CODES = frozenset({"4", "8"})
 
 
 class SeoulBusApiError(Exception):
     """API 키를 가린 메시지만 담는 오류."""
+
+
+class SeoulBusStationNotFound(SeoulBusApiError):
+    """결과 코드 3: 그 정류장 번호(ARS-ID)를 찾을 수 없다."""
 
 
 def normalize_service_key(api_key: str) -> str:
@@ -64,8 +69,8 @@ async def async_fetch_station_items(
     """정류장의 도착 예정 노선 목록(itemList)을 돌려준다."""
     params = {"serviceKey": normalize_service_key(api_key), "arsId": (station_id or "").strip()}
 
-    def fail(message: str) -> SeoulBusApiError:
-        return SeoulBusApiError(mask_service_key(message, api_key))
+    def fail(message: str, error_type: type[SeoulBusApiError] = SeoulBusApiError) -> SeoulBusApiError:
+        return error_type(mask_service_key(message, api_key))
 
     try:
         async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
@@ -95,7 +100,8 @@ async def async_fetch_station_items(
         return []
     if code != RESULT_OK:
         message = (header.get("headerMsg") or "").strip()
-        raise fail(f"API 결과 코드 {code or '없음'}" + (f": {message}" if message else ""))
+        error_type = SeoulBusStationNotFound if code == RESULT_STATION_NOT_FOUND else SeoulBusApiError
+        raise fail(f"API 결과 코드 {code or '없음'}" + (f": {message}" if message else ""), error_type)
 
     items = (result.get("msgBody") or {}).get("itemList") or []
     return items if isinstance(items, list) else [items]

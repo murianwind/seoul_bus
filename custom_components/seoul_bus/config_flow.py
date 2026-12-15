@@ -1,30 +1,67 @@
+import re
+
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.const import CONF_API_KEY
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from .api import SeoulBusApiError, SeoulBusStationNotFound, async_fetch_station_items
 from .const import DOMAIN, CONF_STATION_ID, CONF_STATION_NAME, CONF_INCLUDE_BUSES
+
+# 정류장 번호(ARS-ID)는 5자리 숫자다. 앞자리 0도 있으므로 문자열로 다룬다 (예: 02105).
+_STATION_ID_PATTERN = re.compile(r"\d{5}")
+
+
+def _user_schema(defaults: dict) -> vol.Schema:
+    """처음 설정 화면. 다시 보여 줄 때는 입력했던 값을 그대로 채운다(API 키 제외)."""
+    return vol.Schema({
+        vol.Required(CONF_API_KEY): selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
+        vol.Required(CONF_STATION_ID, default=defaults.get(CONF_STATION_ID, "")): str,
+        vol.Optional(CONF_STATION_NAME, default=defaults.get(CONF_STATION_NAME, "")): str,
+        vol.Optional(CONF_INCLUDE_BUSES, default=defaults.get(CONF_INCLUDE_BUSES, "")): str,
+    })
+
 
 class SeoulBusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_user(self, user_input=None):
+        errors: dict[str, str] = {}
+        placeholders: dict[str, str] = {}
+
         if user_input is not None:
-            await self.async_set_unique_id(user_input[CONF_STATION_ID])
-            self._abort_if_unique_id_configured()
-            return self.async_create_entry(
-                title=user_input.get(CONF_STATION_NAME) or f"정류장 {user_input[CONF_STATION_ID]}", 
-                data=user_input
-            )
+            user_input = {**user_input, CONF_STATION_ID: user_input[CONF_STATION_ID].strip()}
+            station_id = user_input[CONF_STATION_ID]
+
+            if not _STATION_ID_PATTERN.fullmatch(station_id):
+                errors[CONF_STATION_ID] = "invalid_station_id"
+            else:
+                await self.async_set_unique_id(station_id)
+                self._abort_if_unique_id_configured()
+                # 시험 조회: 운행 종료(코드 8)처럼 빈 목록이어도 정류장은 있으므로 통과한다.
+                try:
+                    await async_fetch_station_items(
+                        async_get_clientsession(self.hass), user_input[CONF_API_KEY], station_id
+                    )
+                except SeoulBusStationNotFound:
+                    errors[CONF_STATION_ID] = "station_not_found"
+                except SeoulBusApiError as err:
+                    # 메시지는 api 모듈에서 이미 API 키를 가린 것이다.
+                    errors["base"] = "cannot_connect"
+                    placeholders["error"] = str(err)
+
+            if not errors:
+                return self.async_create_entry(
+                    title=user_input.get(CONF_STATION_NAME) or f"정류장 {station_id}",
+                    data=user_input,
+                )
 
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema({
-                vol.Required(CONF_API_KEY): selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
-                vol.Required(CONF_STATION_ID): str,
-                vol.Optional(CONF_STATION_NAME): str,
-                vol.Optional(CONF_INCLUDE_BUSES): str,
-            }),
+            data_schema=_user_schema(user_input or {}),
+            errors=errors,
+            description_placeholders=placeholders,
         )
 
     @staticmethod

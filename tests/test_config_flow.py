@@ -1,6 +1,7 @@
 """설정 단계에서 정류장 번호 형식과 시험 호출로 입력값을 확인하는지 고정한다 (#6)."""
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import aiohttp
 import pytest
@@ -11,6 +12,13 @@ from custom_components.seoul_bus.const import CONF_STATION_ID, CONF_STATION_NAME
 from .conftest import API_URL, DECODED_KEY, ENCODED_KEY, STATION_ID, item_xml, make_entry, ok_xml, result_xml
 
 TRANSLATIONS = Path(__file__).parent.parent / "custom_components" / DOMAIN / "translations"
+
+
+@pytest.fixture(autouse=True)
+def _skip_entry_setup():
+    """항목이 만들어진 뒤의 설정(첫 갱신 호출)은 빼고 설정 화면의 호출만 센다."""
+    with patch("custom_components.seoul_bus.async_setup_entry", return_value=True):
+        yield
 
 
 async def _submit(hass, station_id, api_key=DECODED_KEY, name="불광역"):

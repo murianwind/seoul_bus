@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "서울 버스 정류장 추가",
+        "data": {
+          "api_key": "API 키",
+          "station_id": "정류장 번호 (ARS-ID, 5자리)",
+          "station_name": "정류장 이름",
+          "include_buses": "표시할 버스 번호 (쉼표로 구분, 비우면 전체)"
+        }
+      }
+    },
+    "error": {
+      "invalid_station_id": "정류장 번호는 5자리 숫자(ARS-ID)로 입력하세요.",
+      "station_not_found": "이 정류장 번호를 찾을 수 없습니다. 번호를 다시 확인하세요.",
+      "cannot_connect": "정류장 정보를 확인하지 못했습니다. API 키와 연결을 확인하세요. ({error})"
+    },
+    "abort": {
+      "already_configured": "이미 추가한 정류장입니다."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "서울 버스 정류장 옵션",
+        "data": {
+          "api_key": "API 키 (비우면 기존 키 유지)",
+          "station_name": "정류장 이름",
+          "include_buses": "표시할 버스 번호 (쉼표로 구분, 비우면 전체)"
+        }
+      }
+    }
+  }
+}
