@@ -140,3 +140,28 @@ async def test_옵션에서_번호를_ID로_바꾸면_이전_센서는_지워지
     # Then: 번호 센서는 지워지고 ID 센서가 생긴다
     assert registry.async_get(f"sensor.{DOMAIN}_{STATION_ID}_{ROUTE_NUMBER}") is None
     assert registry.async_get(f"sensor.{DOMAIN}_{STATION_ID}_{ROUTE_ID}") is not None
+
+
+async def test_노선_번호가_없어_ID로_이름이_붙었던_센서는_번호가_오면_번호_이름으로_바뀐다(hass, aioclient_mock):
+    # Given: 노선 ID로 지정했고 처음 응답에는 rtNm이 없어 이름이 ID로 붙었으면
+    aioclient_mock.get(
+        API_URL,
+        text=ok_xml(f"<itemList><busRouteId>{ROUTE_ID}</busRouteId><arrmsg1>{ARRIVAL}</arrmsg1></itemList>"),
+    )
+    entry = make_entry(**{CONF_INCLUDE_BUSES: ROUTE_ID})
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    entity_id = f"sensor.{DOMAIN}_{STATION_ID}_{ROUTE_ID}"
+    assert hass.states.get(entity_id).name == f"{ROUTE_ID} (불광역)"
+
+    # When: 다음 갱신에서 rtNm이 들어 있는 응답이 오면
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, text=ok_xml(item_xml(ROUTE_ID, ROUTE_NUMBER, ARRIVAL)))
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator.api_enabled = True
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    # Then: 센서 이름이 노선 번호로 바뀐다
+    assert hass.states.get(entity_id).name == f"{ROUTE_NUMBER} (불광역)"
