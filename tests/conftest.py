@@ -17,12 +17,16 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
-def ok_xml(items_xml: str = "") -> str:
+def result_xml(header_cd: str, header_msg: str, items_xml: str = "") -> str:
     return (
-        "<ServiceResult><comMsgHeader/><msgHeader><headerCd>0</headerCd>"
-        "<headerMsg>정상적으로 처리되었습니다.</headerMsg><itemCount>0</itemCount></msgHeader>"
+        f"<ServiceResult><comMsgHeader/><msgHeader><headerCd>{header_cd}</headerCd>"
+        f"<headerMsg>{header_msg}</headerMsg><itemCount>0</itemCount></msgHeader>"
         f"<msgBody>{items_xml}</msgBody></ServiceResult>"
     )
+
+
+def ok_xml(items_xml: str = "") -> str:
+    return result_xml("0", "정상적으로 처리되었습니다.", items_xml)
 
 
 def item_xml(bus_route_id: str, rt_nm: str, arrmsg1: str = "2분후[2번째 전]") -> str:

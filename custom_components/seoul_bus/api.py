@@ -18,6 +18,9 @@ _SNIPPET_LENGTH = 200
 _SERVICE_KEY_IN_TEXT = re.compile(r"(serviceKey(?:=|%3D))[^&\s'\"<>)]*", re.IGNORECASE)
 # 퍼센트 인코딩에서 그대로 둘 수 있는 문자 조합 (aiohttp/yarl, quote 등 구현마다 다름)
 _SAFE_CHAR_SETS = ("", "/", "+", "+/")
+# 결과 코드(msgHeader.headerCd): 0 정상, 4 노선 없음, 8 운행 종료. 나머지는 오류다.
+RESULT_OK = "0"
+RESULT_EMPTY_CODES = frozenset({"4", "8"})
 
 
 class SeoulBusApiError(Exception):
@@ -85,5 +88,14 @@ async def async_fetch_station_items(
     except Exception as err:  # noqa: BLE001
         raise fail(f"XML 해석 실패({type(err).__name__}): {err} | raw={snippet!r}") from None
 
-    items = ((data.get("ServiceResult") or {}).get("msgBody") or {}).get("itemList") or []
+    result = data.get("ServiceResult") or {}
+    header = result.get("msgHeader") or {}
+    code = str(header.get("headerCd") or "").strip()
+    if code in RESULT_EMPTY_CODES:
+        return []
+    if code != RESULT_OK:
+        message = (header.get("headerMsg") or "").strip()
+        raise fail(f"API 결과 코드 {code or '없음'}" + (f": {message}" if message else ""))
+
+    items = (result.get("msgBody") or {}).get("itemList") or []
     return items if isinstance(items, list) else [items]
