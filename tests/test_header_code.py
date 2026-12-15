@@ -119,9 +119,10 @@ async def test_첫_조회가_오류_코드면_기존_버스_센서를_지우지_
     assert er.async_get(hass).async_get(BUS_ENTITY_ID) is not None
 
 
-async def test_필터_없이_빈_목록이면_기존_버스_센서를_지우지_않고_이름도_지킨다(hass, aioclient_mock):
-    # Given: 필터 없이 쓰던 정류장에 버스 센서가 등록돼 있고, 운행 종료(8)로 빈 목록이 오면
-    aioclient_mock.get(API_URL, text=result_xml("8", "운행 종료"))
+@pytest.mark.parametrize("header_cd", ["4", "8"], ids=["노선_없음", "운행_종료"])
+async def test_필터_없이_빈_목록이면_기존_버스_센서를_지우지_않고_이름도_지킨다(hass, aioclient_mock, header_cd):
+    # Given: 필터 없이 쓰던 정류장에 버스 센서가 등록돼 있고, 노선 없음(4)이나 운행 종료(8)로 빈 목록이 오면
+    aioclient_mock.get(API_URL, text=result_xml(header_cd, "결과 없음"))
     entry = make_entry()
     entry.add_to_hass(hass)
     _register_bus_sensor(hass, entry)
