@@ -1,4 +1,5 @@
 import logging
+from homeassistant.core import callback
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers import entity_registry as er
@@ -31,30 +32,38 @@ async def async_setup_entry(hass, entry, async_add_entities):
     
     added_bus_ids = set()
 
-    def add_bus_sensor(bus_id, item=None):
+    def build_bus_sensor(bus_id, item=None):
+        """처음 보는 노선이면 센서를 만들어 돌려주고, 빈 값이나 이미 만든 노선이면 None."""
+        if not bus_id:
+            return None
         bus_unique_id = _bus_unique_id(station_id, bus_id)
         if bus_unique_id in added_bus_ids:
-            return
-        entities.append(SeoulBusSensor(
-            coordinator, entry, item, station_id, station_name, bus_unique_id, bus_id,
-            _last_known_name(ent_reg, bus_unique_id),
-        ))
+            return None
         current_unique_ids.append(bus_unique_id)
         added_bus_ids.add(bus_unique_id)
+        return SeoulBusSensor(
+            coordinator, entry, item, station_id, station_name, bus_unique_id, bus_id,
+            _last_known_name(ent_reg, bus_unique_id),
+        )
 
-    items = (coordinator.data or {}).get("items") or []
+    def build_sensors_for_items():
+        items = (coordinator.data or {}).get("items") or []
+        sensors = (build_bus_sensor(item.get("busRouteId"), item) for item in items)
+        return [sensor for sensor in sensors if sensor]
+
     if include_targets:
-        for bus_id in include_targets:
-            add_bus_sensor(bus_id)
-    elif items:
-        for item in items:
-            add_bus_sensor(item.get("busRouteId"), item)
+        bus_sensors = [build_bus_sensor(bus_id) for bus_id in include_targets]
+    elif (coordinator.data or {}).get("items"):
+        bus_sensors = build_sensors_for_items()
     else:
         # 운행 종료 등으로 목록이 비면 기존 버스 센서를 지우지 않고 그대로 다시 만든다.
         # 일부 노선만 온 경우(막차가 끝난 노선이 빠진 경우 등)에는 빠진 노선의 센서가
-        # 아래에서 지워진다. 다음에 다시 불러올 때 그 노선이 오면 같은 entity_id로 다시 만들어진다.
-        for bus_id in _registered_bus_ids(ent_reg, entry.entry_id, station_id):
-            add_bus_sensor(bus_id)
+        # 아래에서 지워지고, 그 노선이 다시 오면 같은 entity_id로 다시 추가된다.
+        bus_sensors = [
+            build_bus_sensor(bus_id)
+            for bus_id in _registered_bus_ids(ent_reg, entry.entry_id, station_id)
+        ]
+    entities.extend(sensor for sensor in bus_sensors if sensor)
 
     # 불필요 엔티티 삭제
     registered_entities = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
@@ -63,6 +72,16 @@ async def async_setup_entry(hass, entry, async_add_entities):
             ent_reg.async_remove(entity_entry.entity_id)
 
     async_add_entities(entities)
+
+    if not include_targets:
+        # 필터 없이 쓰면 갱신 때마다 새로 보이는 노선의 센서를 추가한다.
+        @callback
+        def add_new_route_sensors():
+            new_sensors = build_sensors_for_items()
+            if new_sensors:
+                async_add_entities(new_sensors)
+
+        entry.async_on_unload(coordinator.async_add_listener(add_new_route_sensors))
 
 _BUS_UNIQUE_ID_SUFFIX = "_bus_sensor"
 
