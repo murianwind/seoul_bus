@@ -127,3 +127,68 @@ def test_설정_오류_메시지가_번역_파일에_있다(lang):
     assert {"invalid_station_id", "station_not_found", "cannot_connect"} <= set(errors)
     assert "{error}" in errors["cannot_connect"]
     assert "already_configured" in data["config"]["abort"]
+
+
+async def test_시험_조회에_실패한_창이_열려_있어도_같은_정류장으로_새로_설정할_수_있다(hass, aioclient_mock):
+    # Given: 시험 조회가 실패해 폼이 다시 표시된 설정 창이 있고
+    aioclient_mock.get(API_URL, text=result_xml("1", "시스템 오류가 발생하였습니다"))
+    first = await _submit(hass, STATION_ID)
+    assert first["errors"] == {"base": "cannot_connect"}
+
+    # When: 같은 정류장 번호로 새 설정 창을 열어 제출하면
+    second = await _submit(hass, STATION_ID)
+
+    # Then: 진행 중인 창 때문에 중단되지 않고 폼을 보여 준다
+    assert second["type"] is FlowResultType.FORM
+    assert second["errors"] == {"base": "cannot_connect"}
+
+
+async def test_시험_조회에_실패한_뒤_같은_창에서_다시_제출해_성공하면_항목을_만든다(hass, aioclient_mock):
+    # Given: 첫 제출이 연결 오류로 끝났고
+    aioclient_mock.get(API_URL, text=result_xml("1", "시스템 오류가 발생하였습니다"))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    user_input = {"api_key": "wrong", CONF_STATION_ID: STATION_ID, CONF_STATION_NAME: "불광역"}
+    failed = await hass.config_entries.flow.async_configure(result["flow_id"], user_input=user_input)
+    assert failed["errors"] == {"base": "cannot_connect"}
+
+    # When: 같은 창에서 올바른 키로 다시 제출해 조회가 성공하면
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, text=ok_xml())
+    done = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={**user_input, "api_key": DECODED_KEY}
+    )
+
+    # Then: 항목을 만든다
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    assert done["data"]["api_key"] == DECODED_KEY
+
+
+async def test_오류로_다시_보여_준_폼에는_입력값이_채워지고_API_키는_비어_있다(hass, aioclient_mock):
+    # Given / When: 첫 제출이 오류로 끝나면
+    aioclient_mock.get(API_URL, text=result_xml("1", "시스템 오류가 발생하였습니다"))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    failed = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input={"api_key": DECODED_KEY, CONF_STATION_ID: STATION_ID, CONF_STATION_NAME: "불광역", "include_buses": "7211"},
+    )
+
+    # Then: 정류장 번호·이름·버스 목록은 채워지고 API 키 칸에는 기본값이 없다
+    defaults = {str(key): key.default() for key in failed["data_schema"].schema if callable(getattr(key, "default", None))}
+    assert defaults[CONF_STATION_ID] == STATION_ID
+    assert defaults[CONF_STATION_NAME] == "불광역"
+    assert defaults["include_buses"] == "7211"
+    assert "api_key" not in defaults
+
+
+async def test_응답_본문으로_실패하면_화면에는_응답_원문_없이_이유만_보여준다(hass, aioclient_mock):
+    # Given: 시험 조회가 HTML 오류 페이지를 돌려주면
+    aioclient_mock.get(API_URL, status=500, text="<html><body>Internal Server Error detail</body></html>")
+
+    # When: 설정하면
+    result = await _submit(hass, STATION_ID)
+
+    # Then: 화면의 원인에는 HTTP 상태만 있고 응답 본문은 없다
+    assert result["errors"] == {"base": "cannot_connect"}
+    detail = result["description_placeholders"]["error"]
+    assert "500" in detail
+    assert "Internal Server Error" not in detail

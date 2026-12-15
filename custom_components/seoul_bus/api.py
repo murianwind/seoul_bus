@@ -25,7 +25,14 @@ RESULT_EMPTY_CODES = frozenset({"4", "8"})
 
 
 class SeoulBusApiError(Exception):
-    """API 키를 가린 메시지만 담는 오류."""
+    """API 키를 가린 메시지만 담는 오류.
+
+    str(err)은 로그용으로 응답 원문 일부까지 담고, summary는 화면에 보여 줄 짧은 이유만 담는다.
+    """
+
+    def __init__(self, message: str, summary: str | None = None) -> None:
+        super().__init__(message)
+        self.summary = summary or message
 
 
 class SeoulBusStationNotFound(SeoulBusApiError):
@@ -69,8 +76,11 @@ async def async_fetch_station_items(
     """정류장의 도착 예정 노선 목록(itemList)을 돌려준다."""
     params = {"serviceKey": normalize_service_key(api_key), "arsId": (station_id or "").strip()}
 
-    def fail(message: str, error_type: type[SeoulBusApiError] = SeoulBusApiError) -> SeoulBusApiError:
-        return error_type(mask_service_key(message, api_key))
+    def fail(
+        summary: str, detail: str = "", error_type: type[SeoulBusApiError] = SeoulBusApiError
+    ) -> SeoulBusApiError:
+        """summary는 짧은 이유, detail은 로그에만 덧붙일 원문(예외 내용·응답 일부)."""
+        return error_type(mask_service_key(summary + detail, api_key), mask_service_key(summary, api_key))
 
     try:
         async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
@@ -81,17 +91,17 @@ async def async_fetch_station_items(
         raise fail(f"API 응답 시간 초과({REQUEST_TIMEOUT_SECONDS}초)") from None
     except Exception as err:  # noqa: BLE001 - 어떤 예외든 키를 가린 메시지로 바꾼다
         # 원래 예외에는 키가 든 주소가 있을 수 있어 체인에 남기지 않고, 타입 이름만 남긴다.
-        raise fail(f"API 요청 실패({type(err).__name__}): {err}") from None
+        raise fail(f"API 요청 실패({type(err).__name__})", f": {err}") from None
 
     snippet = text[:_SNIPPET_LENGTH]
     if status != 200:
-        raise fail(f"API HTTP {status}: {snippet!r}")
+        raise fail(f"API HTTP {status}", f": {snippet!r}")
     if not text.strip().startswith("<"):
-        raise fail(f"XML이 아닌 응답: {snippet!r}")
+        raise fail("XML이 아닌 응답", f": {snippet!r}")
     try:
         data = xmltodict.parse(text)
     except Exception as err:  # noqa: BLE001
-        raise fail(f"XML 해석 실패({type(err).__name__}): {err} | raw={snippet!r}") from None
+        raise fail(f"XML 해석 실패({type(err).__name__})", f": {err} | raw={snippet!r}") from None
 
     result = data.get("ServiceResult") or {}
     header = result.get("msgHeader") or {}
@@ -101,7 +111,7 @@ async def async_fetch_station_items(
     if code != RESULT_OK:
         message = (header.get("headerMsg") or "").strip()
         error_type = SeoulBusStationNotFound if code == RESULT_STATION_NOT_FOUND else SeoulBusApiError
-        raise fail(f"API 결과 코드 {code or '없음'}" + (f": {message}" if message else ""), error_type)
+        raise fail(f"API 결과 코드 {code or '없음'}" + (f": {message}" if message else ""), error_type=error_type)
 
     items = (result.get("msgBody") or {}).get("itemList") or []
     return items if isinstance(items, list) else [items]

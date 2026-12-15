@@ -37,7 +37,9 @@ class SeoulBusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not _STATION_ID_PATTERN.fullmatch(station_id):
                 errors[CONF_STATION_ID] = "invalid_station_id"
             else:
-                await self.async_set_unique_id(station_id)
+                # 시험 조회가 실패해 폼을 다시 보여 주는 동안에도 이 창이 정류장 번호를 붙잡고 있으므로,
+                # 같은 정류장으로 새 창을 열 때 '진행 중'으로 막히지 않게 한다. 이미 추가된 정류장은 아래에서 막는다.
+                await self.async_set_unique_id(station_id, raise_on_progress=False)
                 self._abort_if_unique_id_configured()
                 # 시험 조회: 운행 종료(코드 8)처럼 빈 목록이어도 정류장은 있으므로 통과한다.
                 try:
@@ -47,9 +49,9 @@ class SeoulBusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 except SeoulBusStationNotFound:
                     errors[CONF_STATION_ID] = "station_not_found"
                 except SeoulBusApiError as err:
-                    # 메시지는 api 모듈에서 이미 API 키를 가린 것이다.
+                    # summary는 API 키를 가리고 응답 원문을 뺀 짧은 이유다.
                     errors["base"] = "cannot_connect"
-                    placeholders["error"] = str(err)
+                    placeholders["error"] = err.summary
 
             if not errors:
                 return self.async_create_entry(
