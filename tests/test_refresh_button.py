@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 
-import custom_components.seoul_bus as init_module
+import custom_components.seoul_bus.coordinator as coordinator_module
 from custom_components.seoul_bus.const import DOMAIN
 
 from .conftest import API_URL, STATION_ID, item_xml, make_entry, ok_xml, result_xml
@@ -114,7 +114,7 @@ async def test_정기_업데이트가_응답을_기다리는_동안_스위치를
     # Given: 스위치가 켜져 있고, 정기 업데이트가 응답을 기다리는 사이에 사용자가 스위치를 끄면
     coordinator = await _setup_switch_off(hass, aioclient_mock)
     coordinator.api_enabled = True
-    real_fetch = init_module.async_fetch_station_items
+    real_fetch = coordinator_module.async_fetch_station_items
 
     async def fetch_then_switch_off(*args, **kwargs):
         items = await real_fetch(*args, **kwargs)
@@ -122,7 +122,7 @@ async def test_정기_업데이트가_응답을_기다리는_동안_스위치를
         return items
 
     # When: 그 정기 업데이트가 끝나면
-    with patch.object(init_module, "async_fetch_station_items", fetch_then_switch_off):
+    with patch.object(coordinator_module, "async_fetch_station_items", fetch_then_switch_off):
         await coordinator.async_refresh()
         await hass.async_block_till_done()
 
@@ -135,14 +135,14 @@ async def test_버튼_조회_중에_정기_업데이트가_돌아도_스위치�
     # Given: 스위치가 꺼져 있고, 버튼 조회가 응답을 기다리는 사이에 정기 업데이트가 돌면
     coordinator = await _setup_switch_off(hass, aioclient_mock)
     calls_before = aioclient_mock.call_count
-    real_fetch = init_module.async_fetch_station_items
+    real_fetch = coordinator_module.async_fetch_station_items
 
     async def fetch_with_periodic_update(*args, **kwargs):
         await coordinator.async_refresh()
         return await real_fetch(*args, **kwargs)
 
     # When: 버튼을 누르면
-    with patch.object(init_module, "async_fetch_station_items", fetch_with_periodic_update):
+    with patch.object(coordinator_module, "async_fetch_station_items", fetch_with_periodic_update):
         await _press(hass)
 
     # Then: API는 버튼의 한 번만 부르고, 버튼 결과가 보인다

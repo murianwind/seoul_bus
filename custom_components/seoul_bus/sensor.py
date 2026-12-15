@@ -139,7 +139,7 @@ class SeoulBusStationSensor(SeoulBusBase, SensorEntity):
 
     @property
     def state(self):
-        if getattr(self.coordinator, "api_enabled", False):
+        if self.coordinator.api_enabled:
             return "운영중"
         return "업데이트 대기중"
 
@@ -154,7 +154,7 @@ class SeoulBusLastUpdateSensor(SeoulBusBase, SensorEntity):
 
     @property
     def native_value(self):
-        return getattr(self.coordinator, "last_update_success_time", None)
+        return self.coordinator.last_update_success_time
 
 class SeoulBusSensor(SeoulBusBase, SensorEntity):
     def __init__(self, coordinator, entry, item, station_id, station_name, unique_id, bus_route_id, last_known_nm=None):
@@ -187,7 +187,7 @@ class SeoulBusSensor(SeoulBusBase, SensorEntity):
     @property
     def state(self):
         # 스위치가 꺼져 있어도 새로고침 버튼으로 막 조회한 결과는 보여준다
-        if not getattr(self.coordinator, "api_enabled", False) and not (self.coordinator.data or {}).get("by_button"):
+        if not self.coordinator.api_enabled and not (self.coordinator.data or {}).get("by_button"):
             return "업데이트 대기중"
 
         item = self._find_item()
