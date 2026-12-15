@@ -21,8 +21,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def async_update_data():
         conf = {**entry.data, **entry.options}
         
-        # 스위치가 꺼져있으면 API 호출을 건너뜀
-        if not getattr(coordinator, "api_enabled", False):
+        # 스위치가 꺼져있으면 API 호출을 건너뜀 (새로고침 버튼의 한 번 조회는 예외)
+        if not getattr(coordinator, "api_enabled", False) and not getattr(coordinator, "refresh_once", False):
             _LOGGER.debug("Seoul Bus update skipped: Switch is OFF")
             return {"status": "waiting", "items": coordinator.data.get("items", []) if coordinator.data else []}
 
@@ -47,7 +47,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         # 마지막 업데이트 시간 기록
         coordinator.last_update_success_time = dt_util.now()
-        return {"status": "active", "items": items}
+        # 스위치가 꺼진 상태에서 버튼으로 조회한 결과인지 표시한다 (센서가 이때만 결과를 보여준다)
+        by_button = not getattr(coordinator, "api_enabled", False)
+        return {"status": "active", "items": items, "by_button": by_button}
 
     coordinator = DataUpdateCoordinator(
         hass, _LOGGER, name=f"{DOMAIN}_{entry_station_id(entry)}",
@@ -57,6 +59,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     
     # 최초 1회는 데이터를 강제로 불러와서 센서 목록을 생성하고 유지합니다.
     coordinator.api_enabled = True
+    coordinator.refresh_once = False
     coordinator.last_update_success_time = dt_util.now()
     
     await coordinator.async_config_entry_first_refresh()

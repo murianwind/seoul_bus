@@ -186,7 +186,8 @@ class SeoulBusSensor(SeoulBusBase, SensorEntity):
 
     @property
     def state(self):
-        if not getattr(self.coordinator, "api_enabled", False):
+        # 스위치가 꺼져 있어도 새로고침 버튼으로 막 조회한 결과는 보여준다
+        if not getattr(self.coordinator, "api_enabled", False) and not (self.coordinator.data or {}).get("by_button"):
             return "업데이트 대기중"
 
         item = self._find_item()

@@ -33,5 +33,13 @@ class SeoulBusRefreshButton(ButtonEntity):
         )
 
     async def async_press(self) -> None:
-        """버튼을 누르면 코디네이터 데이터를 즉시 갱신합니다."""
-        await self._coordinator.async_request_refresh()
+        """버튼을 누르면 스위치 상태와 관계없이 바로 한 번 조회합니다.
+
+        async_request_refresh는 디바운스되어 연달아 누르면 무시될 수 있으므로 async_refresh를 쓴다.
+        스위치가 꺼져 있으면 조회 결과는 다음 정기 업데이트(1분 뒤)까지 보이고, 그때 다시 '업데이트 대기중'이 된다.
+        """
+        self._coordinator.refresh_once = True
+        try:
+            await self._coordinator.async_refresh()
+        finally:
+            self._coordinator.refresh_once = False
