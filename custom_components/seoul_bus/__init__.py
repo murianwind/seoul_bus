@@ -9,6 +9,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import SeoulBusApiError, async_fetch_station_items
 from .const import DOMAIN, CONF_STATION_ID, CONF_INCLUDE_BUSES
+from .routes import matches_route, parse_bus_targets
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.SENSOR, Platform.BUTTON, Platform.SWITCH]
@@ -37,10 +38,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             raise UpdateFailed(str(err)) from None
 
         # 2.3: 버스 필터링
-        include_str = conf.get(CONF_INCLUDE_BUSES, "")
-        if include_str:
-            targets = [x.strip() for x in include_str.split(",")]
-            items = [i for i in items if i.get("rtNm") in targets or i.get("busRouteId") in targets]
+        targets = parse_bus_targets(conf.get(CONF_INCLUDE_BUSES))
+        if targets:
+            items = [i for i in items if any(matches_route(i, t) for t in targets)]
 
         # 마지막 업데이트 시간 기록
         coordinator.last_update_success_time = dt_util.now()
