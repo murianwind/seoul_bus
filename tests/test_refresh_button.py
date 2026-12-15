@@ -1,4 +1,10 @@
 """스위치가 꺼져 있어도 새로고침 버튼이 한 번 조회하는지 고정한다 (#4)."""
+from unittest.mock import patch
+
+import pytest
+from homeassistant.exceptions import HomeAssistantError
+
+import custom_components.seoul_bus as init_module
 from custom_components.seoul_bus.const import DOMAIN
 
 from .conftest import API_URL, STATION_ID, item_xml, make_entry, ok_xml, result_xml
@@ -67,20 +73,63 @@ async def test_버튼으로_조회한_뒤_정기_업데이트는_스위치가_�
     assert hass.states.get(BUS_SENSOR).state == "업데이트 대기중"
 
 
-async def test_버튼으로_조회하다_실패해도_다음_정기_업데이트는_조회하지_않는다(hass, aioclient_mock):
+async def test_버튼으로_조회하다_실패하면_오류를_알리고_이전_값을_유지하며_다음_정기_업데이트는_조회하지_않는다(hass, aioclient_mock):
     # Given: 스위치가 꺼져 있고, 설정 뒤 서버가 시스템 오류를 돌려주게 되었으면
     coordinator = await _setup_switch_off(hass, aioclient_mock)
+    items_before = coordinator.data["items"]
     aioclient_mock.clear_requests()
     aioclient_mock.get(API_URL, text=result_xml("1", "시스템 오류"))
 
-    # When: 버튼을 눌러 조회가 실패한 뒤 정기 업데이트가 돌면
-    await _press(hass)
+    # When: 버튼을 누르면
+    with pytest.raises(HomeAssistantError, match="시스템 오류"):
+        await _press(hass)
+
+    # Then: 한 번 조회했고 이전 값은 그대로이며, 다음 정기 업데이트는 API를 부르지 않는다
     assert aioclient_mock.call_count == 1
+    assert coordinator.data["items"] == items_before
     await coordinator.async_refresh()
     await hass.async_block_till_done()
-
-    # Then: 정기 업데이트는 API를 부르지 않는다(버튼의 한 번 조회 표시가 남지 않는다)
     assert aioclient_mock.call_count == 1
+
+
+async def test_정기_업데이트가_응답을_기다리는_동안_스위치를_끄면_도착_정보를_보여주지_않는다(hass, aioclient_mock):
+    # Given: 스위치가 켜져 있고, 정기 업데이트가 응답을 기다리는 사이에 사용자가 스위치를 끄면
+    coordinator = await _setup_switch_off(hass, aioclient_mock)
+    coordinator.api_enabled = True
+    real_fetch = init_module.async_fetch_station_items
+
+    async def fetch_then_switch_off(*args, **kwargs):
+        items = await real_fetch(*args, **kwargs)
+        coordinator.api_enabled = False
+        return items
+
+    # When: 그 정기 업데이트가 끝나면
+    with patch.object(init_module, "async_fetch_station_items", fetch_then_switch_off):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+    # Then: 버튼 조회 결과가 아니므로 버스 센서는 '업데이트 대기중'이다
+    assert not coordinator.data.get("by_button")
+    assert hass.states.get(BUS_SENSOR).state == "업데이트 대기중"
+
+
+async def test_버튼_조회_중에_정기_업데이트가_돌아도_스위치가_꺼져_있으면_추가로_조회하지_않는다(hass, aioclient_mock):
+    # Given: 스위치가 꺼져 있고, 버튼 조회가 응답을 기다리는 사이에 정기 업데이트가 돌면
+    coordinator = await _setup_switch_off(hass, aioclient_mock)
+    calls_before = aioclient_mock.call_count
+    real_fetch = init_module.async_fetch_station_items
+
+    async def fetch_with_periodic_update(*args, **kwargs):
+        await coordinator.async_refresh()
+        return await real_fetch(*args, **kwargs)
+
+    # When: 버튼을 누르면
+    with patch.object(init_module, "async_fetch_station_items", fetch_with_periodic_update):
+        await _press(hass)
+
+    # Then: API는 버튼의 한 번만 부르고, 버튼 결과가 보인다
+    assert aioclient_mock.call_count == calls_before + 1
+    assert hass.states.get(BUS_SENSOR).state == ARRIVAL
 
 
 async def test_스위치가_켜져_있으면_버튼은_전처럼_조회한다(hass, aioclient_mock):
