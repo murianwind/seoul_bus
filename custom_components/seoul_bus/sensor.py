@@ -1,6 +1,6 @@
 import logging
 from homeassistant.core import callback
-from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
+from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN, SensorEntity, SensorDeviceClass
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -65,9 +65,12 @@ async def async_setup_entry(hass, entry, async_add_entities):
         ]
     entities.extend(sensor for sensor in bus_sensors if sensor)
 
-    # 불필요 엔티티 삭제
+    # 불필요 센서 삭제. 같은 config entry의 스위치·버튼은 다른 플랫폼 몫이므로 건드리지 않는다.
+    # (플랫폼 설정 순서에 따라 이미 추가된 스위치·버튼이 지워질 수 있었다)
     registered_entities = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
     for entity_entry in registered_entities:
+        if entity_entry.domain != SENSOR_DOMAIN:
+            continue
         if entity_entry.unique_id not in current_unique_ids:
             ent_reg.async_remove(entity_entry.entity_id)
 
