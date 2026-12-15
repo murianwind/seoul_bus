@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a Seoul bus stop",
+        "data": {
+          "api_key": "API key",
+          "station_id": "Stop number (ARS-ID, 5 digits)",
+          "station_name": "Stop name",
+          "include_buses": "Bus numbers to show (comma separated, empty for all)"
+        }
+      }
+    },
+    "error": {
+      "invalid_station_id": "Enter the stop number as 5 digits (ARS-ID).",
+      "station_not_found": "This stop number was not found. Check the number and try again.",
+      "cannot_connect": "Could not check the stop. Check the API key and the connection. ({error})"
+    },
+    "abort": {
+      "already_configured": "This stop is already added."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Seoul bus stop options",
+        "data": {
+          "api_key": "API key (leave empty to keep the current key)",
+          "station_name": "Stop name",
+          "include_buses": "Bus numbers to show (comma separated, empty for all)"
+        }
+      }
+    }
+  }
+}
