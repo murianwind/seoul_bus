@@ -42,9 +42,6 @@ class SeoulBusRefreshButton(ButtonEntity):
         (1분 뒤)까지 보이고, 그때 다시 '업데이트 대기중'이 된다. 실패하면 이전 값을 유지하고 오류를 알린다.
         """
         try:
-            items = await self._coordinator.async_fetch_items()
+            await self._coordinator.async_refresh_by_button()
         except UpdateFailed as err:
             raise HomeAssistantError(f"서울 버스 정보 새로고침 실패: {err}") from None
-        self._coordinator.async_set_updated_data(
-            {"status": "active", "items": items, "by_button": True}
-        )

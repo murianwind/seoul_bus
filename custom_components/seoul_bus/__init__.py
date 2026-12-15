@@ -14,11 +14,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _warn_stale_station_option(entry)
 
     coordinator = SeoulBusCoordinator(hass, entry)
-    # 최초 1회는 스위치와 관계없이 데이터를 불러와 센서 목록을 만든다.
-    coordinator.api_enabled = True
+    # 첫 갱신은 스위치와 관계없이 조회해 센서 목록을 만든다. 스위치 상태는 스위치의 상태 복원이 넣는다.
     await coordinator.async_config_entry_first_refresh()
-    # 그 뒤 기본값은 꺼짐. 스위치의 상태 복원이 저장된 값을 다시 넣는다.
-    coordinator.api_enabled = False
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

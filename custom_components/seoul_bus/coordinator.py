@@ -23,6 +23,8 @@ UPDATE_INTERVAL = timedelta(seconds=60)
 class SeoulBusCoordinator(DataUpdateCoordinator[dict]):
     """정기 업데이트는 스위치(api_enabled)가 켜져 있을 때만 API를 부른다.
 
+    첫 갱신(아직 data가 없을 때)은 스위치와 관계없이 조회해 센서 목록을 만든다.
+
     data는 {"status": "active"|"waiting", "items": [...]} 형태이고,
     새로고침 버튼이 넣은 결과에는 "by_button": True가 붙는다.
     """
@@ -65,8 +67,13 @@ class SeoulBusCoordinator(DataUpdateCoordinator[dict]):
         self.last_update_success_time = dt_util.now()
         return items
 
+    async def async_refresh_by_button(self) -> None:
+        """새로고침 버튼: 스위치 상태와 관계없이 한 번 조회해 결과를 바로 넣는다. 실패하면 UpdateFailed."""
+        items = await self.async_fetch_items()
+        self.async_set_updated_data({"status": "active", "items": items, "by_button": True})
+
     async def _async_update_data(self) -> dict:
-        if not self.api_enabled:
+        if not self.api_enabled and self.data is not None:
             _LOGGER.debug("Seoul Bus update skipped: Switch is OFF")
-            return {"status": "waiting", "items": (self.data or {}).get("items", [])}
+            return {"status": "waiting", "items": self.data.get("items", [])}
         return {"status": "active", "items": await self.async_fetch_items()}

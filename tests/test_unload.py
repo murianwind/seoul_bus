@@ -1,4 +1,6 @@
 """언로드 때 코디네이터를 정리하고, 스위치 상태를 코디네이터가 들고 있는지 고정한다 (#7)."""
+from unittest.mock import patch
+
 from homeassistant.config_entries import ConfigEntryState
 
 from custom_components.seoul_bus.const import CONF_STATION_ID, DOMAIN
@@ -7,6 +9,8 @@ from custom_components.seoul_bus.coordinator import SeoulBusCoordinator
 from .conftest import API_URL, STATION_ID, item_xml, make_entry, ok_xml
 
 SWITCH = f"switch.{DOMAIN}_{STATION_ID}_api_active"
+BUTTON = f"button.{DOMAIN}_{STATION_ID}_refresh"
+BUS_SENSOR = f"sensor.{DOMAIN}_{STATION_ID}_100100344"
 
 
 async def _setup(hass, entry):
@@ -78,3 +82,68 @@ async def test_옵션을_바꿔_다시_불러와도_켜_둔_스위치와_코디�
     assert new is not old
     assert hass.states.get(SWITCH).state == "on"
     assert new.api_enabled is True
+
+
+async def test_플랫폼_언로드가_실패하면_코디네이터를_지우지_않는다(hass, aioclient_mock):
+    # Given: 정류장이 설정되어 있고 플랫폼 언로드가 실패하면
+    aioclient_mock.get(API_URL, text=ok_xml())
+    entry = make_entry()
+    coordinator = await _setup(hass, entry)
+
+    # When: 언로드하면
+    with patch.object(hass.config_entries, "async_unload_platforms", return_value=False):
+        assert not await hass.config_entries.async_unload(entry.entry_id)
+
+    # Then: 코디네이터는 hass.data에 그대로 남는다
+    assert hass.data[DOMAIN][entry.entry_id] is coordinator
+
+
+async def test_스위치가_꺼진_채_버튼으로_조회한_뒤_다시_불러오면_업데이트_대기중으로_시작한다(hass, aioclient_mock):
+    # Given: 스위치가 꺼진 채 버튼으로 조회해 도착 정보가 보이고
+    aioclient_mock.get(API_URL, text=ok_xml(item_xml("100100344", "7211", "3분후")))
+    entry = make_entry()
+    await _setup(hass, entry)
+    await hass.services.async_call("button", "press", {"entity_id": BUTTON}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(BUS_SENSOR).state == "3분후"
+
+    # When: 옵션을 바꿔 다시 불러오면
+    hass.config_entries.async_update_entry(entry, options={"station_name": "불광역"})
+    await hass.async_block_till_done()
+
+    # Then: 새 코디네이터는 버튼 결과 없이 시작하므로 '업데이트 대기중'이다
+    assert hass.states.get(BUS_SENSOR).state == "업데이트 대기중"
+
+
+async def test_스위치가_꺼져_있어도_첫_갱신은_조회해_센서_목록을_만든다(hass, aioclient_mock):
+    # Given: 스위치가 꺼진 새 코디네이터가 있고
+    aioclient_mock.get(API_URL, text=ok_xml(item_xml("100100344", "7211")))
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    coordinator = SeoulBusCoordinator(hass, entry)
+    assert coordinator.api_enabled is False
+
+    # When: 첫 갱신을 하면
+    await coordinator.async_refresh()
+
+    # Then: 스위치를 켜지 않아도 한 번 조회해 노선 목록을 가진다
+    assert aioclient_mock.call_count == 1
+    assert [i["busRouteId"] for i in coordinator.data["items"]] == ["100100344"]
+
+    # And: 그 뒤 정기 업데이트는 스위치가 꺼져 있으면 조회하지 않는다
+    await coordinator.async_refresh()
+    assert aioclient_mock.call_count == 1
+    assert coordinator.data["status"] == "waiting"
+
+
+async def test_버튼_결과는_코디네이터_메서드가_만든다(hass, aioclient_mock):
+    # Given: 설정된 코디네이터가 있고
+    aioclient_mock.get(API_URL, text=ok_xml(item_xml("100100344", "7211")))
+    coordinator = await _setup(hass, make_entry())
+
+    # When: 버튼용 조회 메서드를 부르면
+    await coordinator.async_refresh_by_button()
+
+    # Then: 버튼 결과 형식으로 데이터가 바뀐다
+    assert coordinator.data["by_button"] is True
+    assert coordinator.data["status"] == "active"
