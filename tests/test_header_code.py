@@ -136,7 +136,9 @@ async def test_필터_없이_빈_목록이면_기존_버스_센서를_지우지_
     assert er.async_get(hass).async_get(BUS_ENTITY_ID) is not None
     state = hass.states.get(BUS_ENTITY_ID)
     assert state is not None
-    assert state.name == "7211 (불광역)"
+    assert state.name == "불광역 7211"
+    # And: 예전 형식 "7211 (불광역)"으로 남아 있던 레지스트리 이름도 노선 번호만으로 바뀐다
+    assert er.async_get(hass).async_get(BUS_ENTITY_ID).original_name == "7211"
 
 
 async def test_결과_코드_앞뒤_공백은_무시한다(hass, aioclient_mock):

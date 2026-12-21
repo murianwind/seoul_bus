@@ -37,7 +37,19 @@ async def test_노선_번호로_지정하면_그_노선의_도착_정보를_보�
     state = hass.states.get(f"sensor.{DOMAIN}_{STATION_ID}_{ROUTE_NUMBER}")
     assert state is not None
     assert state.state == ARRIVAL
-    assert state.name == f"{ROUTE_NUMBER} (불광역)"
+    assert state.name == f"불광역 {ROUTE_NUMBER}"
+
+
+async def test_버스_센서_이름은_노선_번호이고_정류장_이름은_HA가_앞에_붙인다(hass, aioclient_mock):
+    # Given: include_buses에 노선 번호 "7211"을 넣고
+    # When: 설정 후 업데이트가 켜지면
+    await _setup_with_filter(hass, aioclient_mock, ROUTE_NUMBER)
+
+    # Then: 센서 자체 이름은 노선 번호뿐이고(정류장을 두 번 붙이지 않는다)
+    entity_id = f"sensor.{DOMAIN}_{STATION_ID}_{ROUTE_NUMBER}"
+    assert er.async_get(hass).async_get(entity_id).original_name == ROUTE_NUMBER
+    # And: 화면 이름은 HA가 기기(정류장) 이름을 앞에 붙인 "불광역 7211"이다
+    assert hass.states.get(entity_id).name == f"불광역 {ROUTE_NUMBER}"
 
 
 async def test_노선_ID로_지정해도_그대로_도착_정보를_보여준다(hass, aioclient_mock):
@@ -49,7 +61,7 @@ async def test_노선_ID로_지정해도_그대로_도착_정보를_보여준다
     state = hass.states.get(f"sensor.{DOMAIN}_{STATION_ID}_{ROUTE_ID}")
     assert state is not None
     assert state.state == ARRIVAL
-    assert state.name == f"{ROUTE_NUMBER} (불광역)"
+    assert state.name == f"불광역 {ROUTE_NUMBER}"
 
 
 async def test_빈_항목과_공백은_센서를_만들지_않는다(hass, aioclient_mock):
@@ -94,7 +106,7 @@ async def test_응답에_노선_번호가_없으면_번호로_지정한_센서�
     # Then: 맞는 항목이 없어 상태는 '정보 없음', 이름은 입력한 값으로 붙는다
     state = hass.states.get(f"sensor.{DOMAIN}_{STATION_ID}_{ROUTE_NUMBER}")
     assert state.state == "정보 없음"
-    assert state.name == f"{ROUTE_NUMBER} (불광역)"
+    assert state.name == f"불광역 {ROUTE_NUMBER}"
 
 
 async def test_같은_노선을_번호와_ID로_둘_다_적으면_센서가_두_개_생긴다(hass, aioclient_mock):
@@ -153,7 +165,7 @@ async def test_노선_번호가_없어_ID로_이름이_붙었던_센서는_번�
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     entity_id = f"sensor.{DOMAIN}_{STATION_ID}_{ROUTE_ID}"
-    assert hass.states.get(entity_id).name == f"{ROUTE_ID} (불광역)"
+    assert hass.states.get(entity_id).name == f"불광역 {ROUTE_ID}"
 
     # When: 다음 갱신에서 rtNm이 들어 있는 응답이 오면
     aioclient_mock.clear_requests()
@@ -164,4 +176,4 @@ async def test_노선_번호가_없어_ID로_이름이_붙었던_센서는_번�
     await hass.async_block_till_done()
 
     # Then: 센서 이름이 노선 번호로 바뀐다
-    assert hass.states.get(entity_id).name == f"{ROUTE_NUMBER} (불광역)"
+    assert hass.states.get(entity_id).name == f"불광역 {ROUTE_NUMBER}"
