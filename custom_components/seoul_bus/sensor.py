@@ -101,9 +101,12 @@ def _last_known_name(ent_reg, bus_unique_id):
     """
     entity_id = ent_reg.async_get_entity_id("sensor", DOMAIN, bus_unique_id)
     existing = ent_reg.async_get(entity_id) if entity_id else None
-    if existing and existing.original_name:
-        return existing.original_name.split(" (")[0]
-    return None
+    if not (existing and existing.original_name):
+        return None
+    name = existing.original_name
+    if name.endswith(")") and " (" in name:
+        return name.rsplit(" (", 1)[0]  # 예전 형식: 마지막 정류장 괄호만 뗀다
+    return name
 
 
 def _registered_bus_ids(ent_reg, entry_id, station_id):
