@@ -67,11 +67,11 @@ async def test_옵션에서_바꾼_정류장_이름이_모든_엔티티와_기�
     assert _entity_names(hass) == {
         "status": "연신내역 상태",
         "last_update": "연신내역 마지막 업데이트",
-        "bus": f"{ROUTE_NUMBER} (연신내역)",
+        "bus": f"연신내역 {ROUTE_NUMBER}",
         "switch": "연신내역 업데이트 활성화",
         "button": "연신내역 새로고침",
     }
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, STATION_ID)})
+    device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, STATION_ID), entry.entry_id)
     assert device.name == "연신내역"
     assert entry.unique_id == STATION_ID
 
@@ -147,7 +147,7 @@ async def test_옵션에서_이름을_바꾸면_새_기기를_만들지_않고_�
     # Given: 불광역으로 설정되어 기기가 하나 있고
     entry = await _setup(hass, aioclient_mock)
     dev_reg = dr.async_get(hass)
-    before = dev_reg.async_get_device(identifiers={(DOMAIN, STATION_ID)})
+    before = dev_reg.async_get_device_by_identifier((DOMAIN, STATION_ID), entry.entry_id)
 
     # When: 옵션에서 이름을 연신내역으로 바꿔 저장하면
     result = await hass.config_entries.options.async_init(entry.entry_id)

@@ -45,7 +45,7 @@ async def test_실행_중_새_노선이_보이면_그_노선_센서를_추가한
     state = hass.states.get(f"sensor.{DOMAIN}_{STATION_ID}_100100118")
     assert state is not None
     assert state.state == "5분후[3번째 전]"
-    assert state.name == "753 (불광역)"
+    assert state.name == "불광역 753"
 
 
 async def test_첫_응답이_비었어도_나중에_노선이_오면_센서를_만든다(hass, aioclient_mock):

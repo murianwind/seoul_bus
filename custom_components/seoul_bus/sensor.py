@@ -95,7 +95,10 @@ def _bus_unique_id(station_id, bus_id):
 
 
 def _last_known_name(ent_reg, bus_unique_id):
-    """레지스트리에 남은 이름 "2230 (중랑구청)"에서 노선 번호 "2230"을 꺼낸다."""
+    """레지스트리에 남은 이름에서 노선 번호를 꺼낸다.
+
+    지금 이름은 "2230"이고, 예전 버전이 남긴 이름은 "2230 (중랑구청)"이다. 둘 다 "2230"이 된다.
+    """
     entity_id = ent_reg.async_get_entity_id("sensor", DOMAIN, bus_unique_id)
     existing = ent_reg.async_get(entity_id) if entity_id else None
     if existing and existing.original_name:
@@ -181,8 +184,8 @@ class SeoulBusSensor(SeoulBusBase, SensorEntity):
         if item and item.get("rtNm"):
             self._rt_nm = item["rtNm"]
 
-        display_nm = self._rt_nm if self._rt_nm else self._bus_route_id
-        return f"{display_nm} ({self._station_name})"
+        # 정류장 이름은 붙이지 않는다: HA(2026.12~)가 화면 이름 앞에 기기(정류장) 이름을 붙인다
+        return self._rt_nm if self._rt_nm else self._bus_route_id
 
     @property
     def state(self):

@@ -1,6 +1,5 @@
 """공통 픽스처."""
-import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.seoul_bus.const import DOMAIN, CONF_STATION_ID, CONF_STATION_NAME
 
@@ -10,11 +9,6 @@ STATION_ID = "12121"
 # 공공데이터포털이 주는 두 가지 형태의 같은 키
 DECODED_KEY = "abc+def/ghi=="
 ENCODED_KEY = "abc%2Bdef%2Fghi%3D%3D"
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    yield
 
 
 def result_xml(header_cd: str, header_msg: str, items_xml: str = "") -> str:
