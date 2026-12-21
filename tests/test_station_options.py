@@ -161,3 +161,24 @@ async def test_옵션에서_이름을_바꾸면_새_기기를_만들지_않고_�
     devices = dr.async_entries_for_config_entry(dev_reg, entry.entry_id)
     assert [d.id for d in devices] == [before.id]
     assert devices[0].name == "연신내역"
+
+
+async def test_옵션에서_새_API_키로_바꾸면_다시_불러온_뒤_새_키로_조회한다(hass, aioclient_mock):
+    # Given: 기존 키로 설정된 정류장이 있고
+    entry = await _setup(hass, aioclient_mock)
+    new_key = "new+key/123=="
+    calls_before_save = aioclient_mock.call_count
+
+    # When: 키가 노출돼 재발급받은 새 키를 옵션에서 입력해 저장하면
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={"api_key": new_key, CONF_STATION_NAME: "불광역", CONF_INCLUDE_BUSES: ""},
+    )
+    await hass.async_block_till_done()
+
+    # Then: 항목이 다시 불러와지고, 그 뒤의 조회 요청은 새 키를 serviceKey로 쓴다
+    calls_after_save = [url for _, url, _, _ in aioclient_mock.mock_calls[calls_before_save:]]
+    assert calls_after_save, "옵션 저장 뒤 다시 불러오면서 조회해야 한다"
+    assert calls_after_save[-1].query["serviceKey"] == new_key
+    assert entry.options["api_key"] == new_key
