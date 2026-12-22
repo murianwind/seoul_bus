@@ -6,8 +6,9 @@ from homeassistant.core import callback
 from homeassistant.const import CONF_API_KEY
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from .api import SeoulBusApiError, SeoulBusStationNotFound, async_fetch_station_items
+from .api import SeoulBusApiError, SeoulBusStationNotFound, async_fetch_station_items, normalize_service_key
 from .const import DOMAIN, CONF_STATION_ID, CONF_STATION_NAME, CONF_INCLUDE_BUSES
+from .entry_config import station_id as entry_station_id
 
 # 정류장 번호(ARS-ID)는 5자리 숫자다. 앞자리 0도 있으므로 문자열로 다룬다 (예: 02105).
 _STATION_ID_PATTERN = re.compile(r"\d{5}")
@@ -76,25 +77,63 @@ class SeoulBusOptionsFlowHandler(config_entries.OptionsFlow):
         self._config_entry = config_entry
 
     async def async_step_init(self, user_input=None):
-        if user_input is not None:
-            # PASSWORD 타입 입력창은 기존 값이 있어도 화면엔 빈칸으로 보이므로,
-            # 사용자가 다시 입력하지 않고 저장하면 빈 문자열로 덮어써질 수 있다.
-            # 이 경우 기존에 저장된 API 키를 그대로 유지한다.
-            if not user_input.get(CONF_API_KEY):
-                existing = {**self._config_entry.data, **self._config_entry.options}
-                user_input[CONF_API_KEY] = existing.get(CONF_API_KEY, "")
-            # 정류장 번호는 옵션에서 바꾸지 않는다. 바꾸면 조회는 새 정류장인데
-            # entity_id·unique_id·기기는 처음 정류장이라 서로 어긋난다.
-            # 다른 정류장은 통합 구성요소를 새로 추가해서 쓴다.
-            # 저장하는 옵션은 user_input으로 통째로 바뀌므로 예전 버전이 남긴 값도 함께 빠진다.
-            return self.async_create_entry(title="", data=user_input)
+        errors: dict[str, str] = {}
+        placeholders: dict[str, str] = {}
+        existing = {**self._config_entry.data, **self._config_entry.options}
 
-        conf = {**self._config_entry.data, **self._config_entry.options}
+        if user_input is not None:
+            # 화면에서 칸을 지우면 키가 빠진 채 제출된다. 빠진 칸은 빈값으로 저장해
+            # 처음 설정(entry.data)의 값이 되살아나지 않게 한다(비우면 기본 이름, 전체 노선).
+            user_input = {
+                CONF_STATION_NAME: "",
+                CONF_INCLUDE_BUSES: "",
+                **user_input,
+                CONF_API_KEY: (user_input.get(CONF_API_KEY) or "").strip(),
+            }
+            old_key = existing.get(CONF_API_KEY, "")
+            if not user_input[CONF_API_KEY]:
+                # API 키 칸은 저장된 키를 보여 주지 않으므로 비워 두면 기존 키를 유지한다.
+                user_input[CONF_API_KEY] = old_key
+            elif normalize_service_key(user_input[CONF_API_KEY]) != normalize_service_key(old_key):
+                # 새 키는 저장 전에 시험 조회한다. 잘못된 키를 저장하면 다시 불러올 때 조회가 실패한다.
+                try:
+                    await async_fetch_station_items(
+                        async_get_clientsession(self.hass),
+                        user_input[CONF_API_KEY],
+                        entry_station_id(self._config_entry),
+                    )
+                except SeoulBusApiError as err:
+                    # summary는 API 키를 가리고 응답 원문을 뺀 짧은 이유다.
+                    errors["base"] = "cannot_connect"
+                    placeholders["error"] = err.summary
+
+            if not errors:
+                # 정류장 번호는 옵션에서 바꾸지 않는다. 바꾸면 조회는 새 정류장인데
+                # entity_id·unique_id·기기는 처음 정류장이라 서로 어긋난다.
+                # 다른 정류장은 통합 구성요소를 새로 추가해서 쓴다.
+                # 저장하는 옵션은 user_input으로 통째로 바뀌므로 예전 버전이 남긴 값도 함께 빠진다.
+                return self.async_create_entry(title="", data=user_input)
+
+        # 저장된 API 키는 폼에 담지 않는다(기본값·제안값 모두). PASSWORD 입력창이어도
+        # 폼 데이터에 넣으면 옵션 화면을 열 때마다 브라우저로 전달된다.
+        # 이름과 노선 필터는 기본값 대신 제안값으로 채워, 칸을 지워 저장할 수 있게 한다.
+        shown = user_input if user_input is not None else existing
+        schema = vol.Schema({
+            vol.Optional(CONF_API_KEY): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+            ),
+            vol.Optional(CONF_STATION_NAME): str,
+            vol.Optional(CONF_INCLUDE_BUSES): str,
+        })
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema({
-                vol.Required(CONF_API_KEY, default=conf.get(CONF_API_KEY, "")): selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
-                vol.Optional(CONF_STATION_NAME, default=conf.get(CONF_STATION_NAME, "")): str,
-                vol.Optional(CONF_INCLUDE_BUSES, default=conf.get(CONF_INCLUDE_BUSES, "")): str,
-            }),
+            data_schema=self.add_suggested_values_to_schema(
+                schema,
+                {
+                    CONF_STATION_NAME: shown.get(CONF_STATION_NAME, ""),
+                    CONF_INCLUDE_BUSES: shown.get(CONF_INCLUDE_BUSES, ""),
+                },
+            ),
+            errors=errors,
+            description_placeholders=placeholders,
         )
