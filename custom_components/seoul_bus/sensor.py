@@ -1,4 +1,3 @@
-import logging
 from homeassistant.core import callback
 from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN, SensorEntity, SensorDeviceClass
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -6,10 +5,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.util import slugify
 from .const import DOMAIN, CONF_INCLUDE_BUSES
-from .entry_config import station_id as entry_station_id, station_name as entry_station_name
+from .entry_config import station_device_info, station_id as entry_station_id, station_name as entry_station_name
 from .routes import matches_route, parse_bus_targets
-
-_LOGGER = logging.getLogger(__name__)
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
@@ -136,11 +133,7 @@ class SeoulBusBase(CoordinatorEntity):
 
     @property
     def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, self._station_id)},
-            name=self._station_name,
-            manufacturer="Seoul Bus",
-        )
+        return station_device_info(self._station_id, self._station_name)
 
 class SeoulBusStationSensor(SeoulBusBase, SensorEntity):
     def __init__(self, coordinator, station_id, station_name, unique_id):

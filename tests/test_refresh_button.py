@@ -162,3 +162,21 @@ async def test_스위치가_켜져_있으면_버튼은_전처럼_조회한다(ha
     # Then: 조회하고 도착 정보를 보여준다
     assert aioclient_mock.call_count == calls_before + 1
     assert hass.states.get(BUS_SENSOR).state == ARRIVAL
+
+
+async def test_버튼_조회가_결과_코드_오류로_실패하면_화면에는_짧은_이유만_보이고_원문은_로그에_남는다(hass, aioclient_mock, caplog):
+    # Given: 스위치가 꺼져 있고, 설정 뒤 서버가 시스템 오류를 돌려주게 되었으면
+    await _setup_switch_off(hass, aioclient_mock)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, text=result_xml("1", "시스템 오류"))
+
+    # When: 버튼을 누르면
+    with pytest.raises(HomeAssistantError) as excinfo:
+        await _press(hass)
+
+    # Then: 화면 오류에는 코드와 서버 메시지만 있고 응답 원문(XML)은 없으며, 원문은 로그에 남는다
+    message = str(excinfo.value)
+    assert "시스템 오류" in message
+    assert "raw=" not in message
+    assert "<" not in message
+    assert "raw=" in caplog.text

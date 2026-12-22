@@ -5,5 +5,6 @@
 # 이 묶음 없이 설치되는 최신 habluetooth에는 그 대상 함수가 없어 테스트가 시작하지 못한다.
 # TODO: pytest-homeassistant가 기본 설치만으로 동작하게 고쳐지면 [bluetooth]를 뺀다.
 pytest-homeassistant[bluetooth]>=2026.12.0
-# manifest.json의 requirements와 같은 버전
-xmltodict==0.13.0
+# manifest.json의 requirements와 같은 버전. 하한은 HA 2026.12 내장 통합(rest 등)이 쓰는 버전이고,
+# HA가 함께 쓰는 파이썬 환경에서 버전을 내려 설치하지 않도록 정확히 고정하지 않는다.
+xmltodict>=1.0.4

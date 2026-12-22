@@ -20,6 +20,14 @@ _LOGGER = logging.getLogger(__name__)
 UPDATE_INTERVAL = timedelta(seconds=60)
 
 
+class SeoulBusUpdateFailed(UpdateFailed):
+    """조회 실패. str(err)은 로그용 전체 메시지, summary는 화면에 보여 줄 짧은 이유다."""
+
+    def __init__(self, message: str, summary: str | None = None) -> None:
+        super().__init__(message)
+        self.summary = summary or message
+
+
 class SeoulBusCoordinator(DataUpdateCoordinator[dict]):
     """정기 업데이트는 스위치(api_enabled)가 켜져 있을 때만 API를 부른다.
 
@@ -48,7 +56,7 @@ class SeoulBusCoordinator(DataUpdateCoordinator[dict]):
         self.last_update_success_time: datetime | None = None
 
     async def async_fetch_items(self) -> list[dict]:
-        """API를 한 번 불러 (필터를 적용한) 노선 목록을 돌려준다. 실패하면 UpdateFailed.
+        """API를 한 번 불러 (필터를 적용한) 노선 목록을 돌려준다. 실패하면 SeoulBusUpdateFailed.
 
         새로고침 버튼도 스위치 상태와 관계없이 이 메서드로 한 번 조회한다.
         """
@@ -58,13 +66,13 @@ class SeoulBusCoordinator(DataUpdateCoordinator[dict]):
         station_id = (entry_station_id(entry) or "").strip()
 
         if not api_key:
-            raise UpdateFailed(
+            raise SeoulBusUpdateFailed(
                 "API 키가 비어 있습니다. 통합 구성 요소의 '옵션'에서 API 키를 다시 확인/저장해 주세요."
             )
         try:
             items = await async_fetch_station_items(async_get_clientsession(self.hass), api_key, station_id)
         except SeoulBusApiError as err:
-            raise UpdateFailed(str(err)) from None
+            raise SeoulBusUpdateFailed(str(err), err.summary) from None
 
         targets = parse_bus_targets(conf.get(CONF_INCLUDE_BUSES))
         if targets:
@@ -74,7 +82,7 @@ class SeoulBusCoordinator(DataUpdateCoordinator[dict]):
         return items
 
     async def async_refresh_by_button(self) -> None:
-        """새로고침 버튼: 스위치 상태와 관계없이 한 번 조회해 결과를 바로 넣는다. 실패하면 UpdateFailed."""
+        """새로고침 버튼: 스위치 상태와 관계없이 한 번 조회해 결과를 바로 넣는다. 실패하면 SeoulBusUpdateFailed."""
         items = await self.async_fetch_items()
         self.async_set_updated_data({"status": "active", "items": items, "by_button": True})
 

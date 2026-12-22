@@ -93,7 +93,8 @@ async def async_fetch_station_items(
         # 원래 예외에는 키가 든 주소가 있을 수 있어 체인에 남기지 않고, 타입 이름만 남긴다.
         raise fail(f"API 요청 실패({type(err).__name__})", f": {err}") from None
 
-    snippet = text[:_SNIPPET_LENGTH]
+    # 키를 먼저 가린 뒤 자른다. 자른 뒤 가리면 경계에 걸린 키 조각이 남는다.
+    snippet = mask_service_key(text, api_key)[:_SNIPPET_LENGTH]
     if status != 200:
         raise fail(f"API HTTP {status}", f": {snippet!r}")
     if not text.strip().startswith("<"):
@@ -111,7 +112,12 @@ async def async_fetch_station_items(
     if code != RESULT_OK:
         message = (header.get("headerMsg") or "").strip()
         error_type = SeoulBusStationNotFound if code == RESULT_STATION_NOT_FOUND else SeoulBusApiError
-        raise fail(f"API 결과 코드 {code or '없음'}" + (f": {message}" if message else ""), error_type=error_type)
+        # 결과 코드가 없는 다른 구조의 XML(인증 오류 응답 등)도 원인을 알 수 있게 응답 일부를 로그에만 남긴다.
+        raise fail(
+            f"API 결과 코드 {code or '없음'}" + (f": {message}" if message else ""),
+            f" | raw={snippet!r}",
+            error_type=error_type,
+        )
 
     items = (result.get("msgBody") or {}).get("itemList") or []
     return items if isinstance(items, list) else [items]
