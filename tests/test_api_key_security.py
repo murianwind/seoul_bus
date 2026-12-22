@@ -85,8 +85,9 @@ async def test_설정_중_조회가_실패해도_로그에_키가_남지_않는�
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    # Then: 다시 시도 상태가 되고, 로그 어디에도 키가 없다
-    assert entry.state is ConfigEntryState.SETUP_RETRY
+    # Then: 설정은 끝나고(첫 조회 실패는 설정을 막지 않음, #30), 로그 어디에도 키가 없다
+    assert entry.state is ConfigEntryState.LOADED
+    assert "API 요청 실패" in caplog.text
     _assert_key_hidden(caplog.text)
 
 

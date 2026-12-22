@@ -32,6 +32,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
     ]
     
     added_bus_ids = set()
+    # 만든 버스 센서의 식별자(노선 ID나 노선 번호)
+    added_route_targets: list[str] = []
 
     def build_bus_sensor(bus_id, item=None):
         """처음 보는 노선이면 센서를 만들어 돌려주고, 빈 값이나 이미 만든 노선이면 None."""
@@ -40,8 +42,13 @@ async def async_setup_entry(hass, entry, async_add_entities):
         bus_unique_id = _bus_unique_id(station_id, bus_id)
         if bus_unique_id in added_bus_ids:
             return None
+        # 노선 번호로 만든 센서(예: 필터를 지운 뒤 레지스트리에서 되살린 7211)가 이 항목을 이미 보여 주면
+        # 노선 ID로 같은 노선 센서를 하나 더 만들지 않는다.
+        if item is not None and any(matches_route(item, target) for target in added_route_targets):
+            return None
         current_unique_ids.append(bus_unique_id)
         added_bus_ids.add(bus_unique_id)
+        added_route_targets.append(bus_id)
         return SeoulBusSensor(
             coordinator, item, station_id, station_name, bus_unique_id, bus_id,
             _last_known_name(ent_reg, bus_unique_id),
@@ -159,6 +166,11 @@ class SeoulBusLastUpdateSensor(SeoulBusBase, SensorEntity):
         self._attr_device_class = SensorDeviceClass.TIMESTAMP
 
     @property
+    def available(self) -> bool:
+        # 조회가 실패해도 마지막 성공 시각은 계속 보여 준다.
+        return True
+
+    @property
     def native_value(self):
         return self.coordinator.last_update_success_time
 
@@ -192,8 +204,12 @@ class SeoulBusSensor(SeoulBusBase, SensorEntity):
 
     @property
     def state(self):
+        data = self.coordinator.data or {}
+        # 꺼져 있던 동안의 예전 값은 스위치를 켠 뒤 새 조회가 끝날 때까지 보이지 않는다
+        if data.get("status") != "active":
+            return "업데이트 대기중"
         # 스위치가 꺼져 있어도 새로고침 버튼으로 막 조회한 결과는 보여준다
-        if not self.coordinator.api_enabled and not (self.coordinator.data or {}).get("by_button"):
+        if not self.coordinator.api_enabled and not data.get("by_button"):
             return "업데이트 대기중"
 
         item = self._find_item()

@@ -114,8 +114,8 @@ async def test_첫_조회가_오류_코드면_기존_버스_센서를_지우지_
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    # Then: 설정은 다시 시도로 미뤄지고, 버스 센서는 레지스트리에 남는다
-    assert entry.state is ConfigEntryState.SETUP_RETRY
+    # Then: 설정은 끝나고(첫 조회 실패는 설정을 막지 않음, #30), 버스 센서는 레지스트리에 남는다
+    assert entry.state is ConfigEntryState.LOADED
     assert er.async_get(hass).async_get(BUS_ENTITY_ID) is not None
 
 
