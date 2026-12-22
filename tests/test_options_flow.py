@@ -39,7 +39,10 @@ async def test_옵션_화면을_열어도_저장된_API_키는_폼에_담기지_
     api_key = _field(result, "api_key")
     assert not callable(getattr(api_key, "default", None))
     assert _suggested(result, "api_key") is None
-    assert DECODED_KEY not in repr(result["data_schema"].schema)
+    for key in result["data_schema"].schema:
+        assert DECODED_KEY not in repr(key.description)
+        if callable(getattr(key, "default", None)):
+            assert key.default() != DECODED_KEY
 
 
 async def test_옵션_화면은_이름과_노선_필터를_제안값으로만_채운다(hass, aioclient_mock):
@@ -146,3 +149,46 @@ async def test_기존과_같은_키를_다시_넣으면_시험_조회하지_않�
 
     # Then: 시험 조회 없이 저장한다
     assert result["type"] == "create_entry"
+
+
+async def test_새_키가_실패한_뒤_키_칸을_비우고_다시_내면_기존_키로_이름만_저장된다(hass, aioclient_mock):
+    # Given: 새 키의 시험 조회가 실패해 오류 폼이 떠 있고
+    entry = await _setup(hass, aioclient_mock)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, text=result_xml("30", "등록되지 않은 키"))
+    result = await _open_options(hass, entry)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input={"api_key": NEW_KEY, CONF_STATION_NAME: "연신내역"}
+    )
+    assert result["type"] == "form"
+
+    # When: API 키 칸을 비우고 이름은 그대로 두어 다시 제출하면
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, text=ok_xml(item_xml(ROUTE_ID, "7211")))
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input={CONF_STATION_NAME: "연신내역"}
+    )
+    await hass.async_block_till_done()
+
+    # Then: 기존 키가 유지되고, 함께 바꾼 이름이 저장된다
+    assert result["type"] == "create_entry"
+    assert entry.options["api_key"] == DECODED_KEY
+    assert entry.options[CONF_STATION_NAME] == "연신내역"
+
+
+async def test_새_키로_운행_종료_빈_목록이_와도_저장된다(hass, aioclient_mock):
+    # Given: 정류장이 설정돼 있고, 새 키로 조회하면 운행 종료(결과 코드 8)로 빈 목록이 오면
+    entry = await _setup(hass, aioclient_mock)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, text=result_xml("8", "운행 종료"))
+
+    # When: 새 키를 넣어 저장하면
+    result = await _open_options(hass, entry)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input={"api_key": NEW_KEY, CONF_STATION_NAME: "불광역"}
+    )
+    await hass.async_block_till_done()
+
+    # Then: 정류장은 있으므로 새 키를 저장한다
+    assert result["type"] == "create_entry"
+    assert entry.options["api_key"] == NEW_KEY
