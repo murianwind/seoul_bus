@@ -20,10 +20,11 @@ async def _setup_with_filter(hass, aioclient_mock, include_buses):
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    # 업데이트 스위치를 켠 상태로 만든다
+    # 업데이트 스위치를 켠 상태로 만들고 켰을 때처럼 한 번 조회한다
+    # (꺼진 동안 받은 값은 켠 뒤 새 조회 전까지 보이지 않는다, #31)
     coordinator = hass.data[DOMAIN][entry.entry_id]
     coordinator.api_enabled = True
-    coordinator.async_update_listeners()
+    await coordinator.async_refresh()
     await hass.async_block_till_done()
     return entry
 
@@ -100,7 +101,7 @@ async def test_응답에_노선_번호가_없으면_번호로_지정한_센서�
     await hass.async_block_till_done()
     coordinator = hass.data[DOMAIN][entry.entry_id]
     coordinator.api_enabled = True
-    coordinator.async_update_listeners()
+    await coordinator.async_refresh()
     await hass.async_block_till_done()
 
     # Then: 맞는 항목이 없어 상태는 '정보 없음', 이름은 입력한 값으로 붙는다
@@ -132,7 +133,7 @@ async def test_노선_번호가_같은_노선이_둘이면_번호로_지정했�
     await hass.async_block_till_done()
     coordinator = hass.data[DOMAIN][entry.entry_id]
     coordinator.api_enabled = True
-    coordinator.async_update_listeners()
+    await coordinator.async_refresh()
     await hass.async_block_till_done()
 
     # Then: 먼저 온 항목의 도착 정보를 보여준다

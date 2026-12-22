@@ -182,3 +182,23 @@ async def test_목록이_빈_시간에_노선_번호_필터를_지워도_같은_
     assert bus_ids == [f"{DOMAIN}_{STATION_ID}_{ROUTE_NUMBER}_bus_sensor"]
     assert hass.states.get(BUS_SENSOR) is None
     assert hass.states.get(number_sensor).state == NEW_ARRIVAL
+
+
+async def test_시작_직후_바로_스위치를_켜도_첫_조회의_도착_정보를_새_값처럼_보이지_않는다(hass, aioclient_mock):
+    # Given: 스위치가 꺼진 채로 복원되고 첫 조회가 성공했으며, 아직 정기 갱신은 돌지 않았고
+    await _setup(hass, aioclient_mock, ok_xml(item_xml(ROUTE_ID, ROUTE_NUMBER, OLD_ARRIVAL)), switch_state="off")
+    seen: list[str] = []
+
+    @callback
+    def _record(event):
+        seen.append(event.data["new_state"].state)
+
+    async_track_state_change_event(hass, [BUS_SENSOR], _record)
+
+    # When: 곧바로 스위치를 켜서 새 도착 정보를 받으면
+    _respond(aioclient_mock, ok_xml(item_xml(ROUTE_ID, ROUTE_NUMBER, NEW_ARRIVAL)))
+    await _switch(hass, "turn_on")
+
+    # Then: 첫 조회의 도착 정보는 한 번도 보이지 않고 새 값을 보인다
+    assert OLD_ARRIVAL not in seen
+    assert hass.states.get(BUS_SENSOR).state == NEW_ARRIVAL

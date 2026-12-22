@@ -43,7 +43,12 @@ class SeoulBusActiveSwitch(SwitchEntity, RestoreEntity):
             self._coordinator.api_enabled = self._attr_is_on
         self._coordinator.switch_restored = True
         # 플랫폼 설정 순서는 정해져 있지 않아 센서가 먼저 상태를 썼을 수 있으므로 복원한 상태를 알린다.
-        self._coordinator.async_update_listeners()
+        if self._attr_is_on:
+            self._coordinator.async_update_listeners()
+        else:
+            # 첫 조회는 스위치와 관계없이 'active'로 저장되므로, 꺼져 있으면 예전 값으로 표시한다.
+            # 그래야 첫 정기 갱신 전에 스위치를 켜도 새 조회가 끝날 때까지 대기 상태로 보인다.
+            self._coordinator.async_mark_waiting()
 
     async def async_turn_on(self, **kwargs):
         """스위치 ON: API 업데이트 활성화"""

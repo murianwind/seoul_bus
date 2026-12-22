@@ -17,7 +17,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # 첫 갱신은 스위치와 관계없이 조회해 센서 목록을 만든다. 스위치 상태는 스위치의 상태 복원이 넣는다.
     # 첫 조회가 실패해도(API 장애·키 오류) 설정은 계속한다. 스위치·버튼이 없으면 자동화가 멈추고,
     # 스위치를 꺼 둔 사용자에게도 설정 재시도마다 API를 부르게 된다.
-    # data가 없으면 버스 센서는 노선 필터나 레지스트리에서 만들고, 다음 갱신이 성공할 때까지 사용할 수 없음이다.
+    # data가 없으면 버스 센서는 노선 필터나 레지스트리에서 만들고 사용할 수 없음으로 시작한다.
+    # 스위치가 켜져 있으면 다음 조회가 성공할 때까지, 꺼져 있으면 API를 부르지 않는 다음 정기 갱신에서 대기 상태가 된다.
     await coordinator.async_refresh()
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
