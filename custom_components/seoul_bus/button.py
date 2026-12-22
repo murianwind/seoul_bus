@@ -1,10 +1,15 @@
+import logging
+
 from homeassistant.components.button import ButtonEntity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import slugify
 from .const import DOMAIN
+from .coordinator import SeoulBusUpdateFailed
 from .entry_config import station_device_info, station_id as entry_station_id, station_name as entry_station_name
+
+_LOGGER = logging.getLogger(__name__)
+
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
@@ -39,5 +44,7 @@ class SeoulBusRefreshButton(ButtonEntity):
         """
         try:
             await self._coordinator.async_refresh_by_button()
-        except UpdateFailed as err:
-            raise HomeAssistantError(f"서울 버스 정보 새로고침 실패: {err}") from None
+        except SeoulBusUpdateFailed as err:
+            # 화면에는 짧은 이유만 보이고, 원인을 찾을 응답 일부(키는 가림)는 로그에 남긴다.
+            _LOGGER.warning("서울 버스 정보 새로고침 실패: %s", err)
+            raise HomeAssistantError(f"서울 버스 정보 새로고침 실패: {err.summary}") from None

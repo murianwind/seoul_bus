@@ -122,3 +122,18 @@ async def test_응답이_제한_시간_안에_오지_않으면_타임아웃임�
 
     # Then: 타임아웃이라는 것과 제한 시간이 메시지에 드러난다
     assert "15초" in str(err.value)
+
+
+async def test_응답_일부를_자르는_경계에_키가_걸려도_키_앞부분이_남지_않는다(hass, aioclient_mock):
+    # Given: 결과 코드 없는 응답에서 serviceKey= 없이 되풀이된 키가 앞부분 자르기(200자) 경계에 걸리면
+    prefix = "<OpenAPI_ServiceResponse><returnAuthMsg>"
+    padding = "x" * (200 - len(prefix) - 5)
+    body = f"{prefix}{padding}{DECODED_KEY}</returnAuthMsg></OpenAPI_ServiceResponse>"
+    aioclient_mock.get(API_URL, text=body)
+
+    # When: 조회하면
+    with pytest.raises(SeoulBusApiError) as excinfo:
+        await async_fetch_station_items(async_get_clientsession(hass), DECODED_KEY, STATION_ID)
+
+    # Then: 잘린 키 조각(앞 5자)도 메시지에 남지 않는다
+    assert DECODED_KEY[:5] not in str(excinfo.value)

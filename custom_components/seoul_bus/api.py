@@ -93,7 +93,8 @@ async def async_fetch_station_items(
         # 원래 예외에는 키가 든 주소가 있을 수 있어 체인에 남기지 않고, 타입 이름만 남긴다.
         raise fail(f"API 요청 실패({type(err).__name__})", f": {err}") from None
 
-    snippet = text[:_SNIPPET_LENGTH]
+    # 키를 먼저 가린 뒤 자른다. 자른 뒤 가리면 경계에 걸린 키 조각이 남는다.
+    snippet = mask_service_key(text, api_key)[:_SNIPPET_LENGTH]
     if status != 200:
         raise fail(f"API HTTP {status}", f": {snippet!r}")
     if not text.strip().startswith("<"):
