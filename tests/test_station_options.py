@@ -129,17 +129,17 @@ async def test_이름_칸을_그대로_두고_다른_옵션만_바꾸면_처음_
 
     # When: 옵션 화면에서 이름 칸은 채워진 기존 값 그대로 두고 노선 필터만 바꿔 저장하면
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    defaults = {
-        str(key): key.default() for key in result["data_schema"].schema if callable(getattr(key, "default", None))
+    suggested = {
+        str(key): (key.description or {}).get("suggested_value") for key in result["data_schema"].schema
     }
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        user_input={"api_key": "", CONF_STATION_NAME: defaults[CONF_STATION_NAME], CONF_INCLUDE_BUSES: ROUTE_ID},
+        user_input={"api_key": "", CONF_STATION_NAME: suggested[CONF_STATION_NAME], CONF_INCLUDE_BUSES: ROUTE_ID},
     )
     await hass.async_block_till_done()
 
     # Then: 다시 불러온 엔티티는 처음 이름을 그대로 쓴다
-    assert defaults[CONF_STATION_NAME] == "불광역"
+    assert suggested[CONF_STATION_NAME] == "불광역"
     assert hass.states.get(f"switch.{DOMAIN}_{STATION_ID}_api_active").name == "불광역 업데이트 활성화"
 
 

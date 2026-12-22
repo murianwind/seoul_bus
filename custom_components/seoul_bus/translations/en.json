@@ -30,6 +30,9 @@
           "include_buses": "Bus numbers to show (comma separated, empty for all)"
         }
       }
+    },
+    "error": {
+      "cannot_connect": "Could not check the stop with the new API key. Check the key and try again. ({error})"
     }
   }
 }
