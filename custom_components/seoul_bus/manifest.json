@@ -2,7 +2,7 @@
   "domain": "seoul_bus",
   "name": "서울 버스 (Seoul Bus)",
   "documentation": "https://github.com/Murianwind/seoul_bus",
-  "requirements": ["xmltodict==0.13.0"],
+  "requirements": ["xmltodict>=1.0.4"],
   "dependencies": [],
   "codeowners": ["@Murianwind"],
   "iot_class": "cloud_polling",

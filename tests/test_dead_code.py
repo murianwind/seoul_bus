@@ -97,3 +97,41 @@ def test_센서_생성자의_인자는_모두_생성자_안에서_쓴다():
 
     # Then: 쓰지 않는 인자를 받는 생성자가 없다
     assert unused == {}
+
+
+def _unused_module_names(source: str) -> set[str]:
+    """모듈 맨 위에서 import하거나 _LOGGER로 만든 이름 중 그 모듈 안에서 쓰지 않는 것."""
+    tree = ast.parse(source)
+    defined: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            for alias in node.names:
+                if getattr(node, "module", None) != "__future__":
+                    defined.add((alias.asname or alias.name).split(".")[0])
+        elif isinstance(node, ast.Assign):
+            defined |= {t.id for t in node.targets if isinstance(t, ast.Name) and t.id == "_LOGGER"}
+    loaded = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+    return defined - loaded
+
+
+def test_모듈_이름_검사는_쓰지_않는_import와_로거를_잡는다():
+    # Given: import와 로거를 만들기만 하고 쓰지 않는 모듈이 있으면
+    source = "import logging\nimport os\n_LOGGER = logging.getLogger(__name__)\nprint(os.sep)\n"
+
+    # When: 검사하면
+    unused = _unused_module_names(source)
+
+    # Then: 쓰지 않는 로거만 잡힌다(logging은 로거를 만드는 데 썼다)
+    assert unused == {"_LOGGER"}
+
+
+def test_모든_모듈에_쓰지_않는_import와_로거가_없다():
+    # Given / When: 구성요소의 모든 모듈을 검사하면
+    unused = {
+        path.name: names
+        for path in COMPONENT.glob("*.py")
+        if (names := _unused_module_names(path.read_text(encoding="utf-8")))
+    }
+
+    # Then: 만들기만 하고 쓰지 않는 이름이 없다 (#29)
+    assert unused == {}

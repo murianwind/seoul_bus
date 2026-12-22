@@ -111,7 +111,12 @@ async def async_fetch_station_items(
     if code != RESULT_OK:
         message = (header.get("headerMsg") or "").strip()
         error_type = SeoulBusStationNotFound if code == RESULT_STATION_NOT_FOUND else SeoulBusApiError
-        raise fail(f"API 결과 코드 {code or '없음'}" + (f": {message}" if message else ""), error_type=error_type)
+        # 결과 코드가 없는 다른 구조의 XML(인증 오류 응답 등)도 원인을 알 수 있게 응답 일부를 로그에만 남긴다.
+        raise fail(
+            f"API 결과 코드 {code or '없음'}" + (f": {message}" if message else ""),
+            f" | raw={snippet!r}",
+            error_type=error_type,
+        )
 
     items = (result.get("msgBody") or {}).get("itemList") or []
     return items if isinstance(items, list) else [items]

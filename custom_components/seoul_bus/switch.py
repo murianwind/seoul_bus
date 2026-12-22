@@ -3,7 +3,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.util import slugify
 from .const import DOMAIN
-from .entry_config import station_id as entry_station_id, station_name as entry_station_name
+from .entry_config import station_device_info, station_id as entry_station_id, station_name as entry_station_name
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
@@ -28,11 +28,7 @@ class SeoulBusActiveSwitch(SwitchEntity, RestoreEntity):
 
     @property
     def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, self._station_id)},
-            name=self._station_name,
-            manufacturer="Seoul Bus",
-        )
+        return station_device_info(self._station_id, self._station_name)
 
     async def async_added_to_hass(self) -> None:
         """이전 상태 복구"""

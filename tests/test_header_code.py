@@ -70,6 +70,22 @@ async def test_결과_헤더가_없는_응답은_오류가_된다(hass, aioclien
         await async_fetch_station_items(async_get_clientsession(hass), DECODED_KEY, STATION_ID)
 
 
+async def test_결과_헤더가_없는_응답은_로그용_오류에_응답_일부를_남기고_화면용_요약에는_넣지_않는다(hass, aioclient_mock):
+    # Given: msgHeader 없이 원인을 알려 주는 다른 구조의 XML이 오고, 그 안에 키가 되풀이되면
+    body = f"<OpenAPI_ServiceResponse><cmmMsgHeader><errMsg>SERVICE ERROR</errMsg><returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR serviceKey={DECODED_KEY}</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>"
+    aioclient_mock.get(API_URL, text=body)
+
+    # When: 조회하면
+    with pytest.raises(SeoulBusApiError) as excinfo:
+        await async_fetch_station_items(async_get_clientsession(hass), DECODED_KEY, STATION_ID)
+
+    # Then: 로그용 메시지에는 원인을 알 수 있는 응답 일부가 남고, 키는 가리며, 화면용 요약은 짧게 남는다
+    message = str(excinfo.value)
+    assert "SERVICE_KEY_IS_NOT_REGISTERED_ERROR" in message
+    assert DECODED_KEY not in message
+    assert excinfo.value.summary == "API 결과 코드 없음"
+
+
 async def test_실행_중_오류_응답이_오면_실패로_기록하고_직전_값과_시각을_지킨다(hass, aioclient_mock):
     # Given: 처음엔 정상 응답으로 설정이 끝났고
     aioclient_mock.get(API_URL, text=ok_xml(item_xml(BUS_ROUTE_ID, "7211")))
@@ -162,8 +178,9 @@ async def test_결과_코드만_빠진_응답은_오류이고_메시지가_빈_�
     with pytest.raises(SeoulBusApiError) as excinfo:
         await async_fetch_station_items(async_get_clientsession(hass), DECODED_KEY, STATION_ID)
 
-    # Then: 코드가 없다는 오류이고, 빈 메시지를 붙이지 않는다
-    assert str(excinfo.value) == "API 결과 코드 없음"
+    # Then: 코드가 없다는 오류이고, 빈 메시지를 붙이지 않는다(로그용 메시지에는 응답 일부만 덧붙는다, #26)
+    assert excinfo.value.summary == "API 결과 코드 없음"
+    assert str(excinfo.value).startswith("API 결과 코드 없음 | raw=")
 
 
 async def test_필터를_지정했으면_빈_목록이어도_지정한_노선_센서가_모두_남는다(hass, aioclient_mock):
