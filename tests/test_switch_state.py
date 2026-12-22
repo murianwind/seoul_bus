@@ -202,3 +202,26 @@ async def test_시작_직후_바로_스위치를_켜도_첫_조회의_도착_정
     # Then: 첫 조회의 도착 정보는 한 번도 보이지 않고 새 값을 보인다
     assert OLD_ARRIVAL not in seen
     assert hass.states.get(BUS_SENSOR).state == NEW_ARRIVAL
+
+
+async def test_꺼진_상태에서_버튼으로_받은_정보는_스위치를_켜도_대기_상태를_거치지_않는다(hass, aioclient_mock):
+    # Given: 스위치가 꺼진 채 새로고침 버튼으로 도착 정보를 막 받았고
+    await _setup(hass, aioclient_mock, ok_xml(item_xml(ROUTE_ID, ROUTE_NUMBER, OLD_ARRIVAL)), switch_state="off")
+    await hass.services.async_call("button", "press", {"entity_id": BUTTON}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(BUS_SENSOR).state == OLD_ARRIVAL
+    seen: list[str] = []
+
+    @callback
+    def _record(event):
+        seen.append(event.data["new_state"].state)
+
+    async_track_state_change_event(hass, [BUS_SENSOR], _record)
+
+    # When: 다음 정기 갱신 전에 스위치를 켜서 새 값을 받으면
+    _respond(aioclient_mock, ok_xml(item_xml(ROUTE_ID, ROUTE_NUMBER, NEW_ARRIVAL)))
+    await _switch(hass, "turn_on")
+
+    # Then: 버튼으로 받은 값에서 대기 상태를 거치지 않고 새 값으로 바뀐다
+    assert WAITING not in seen
+    assert hass.states.get(BUS_SENSOR).state == NEW_ARRIVAL
