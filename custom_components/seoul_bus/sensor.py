@@ -144,7 +144,7 @@ class SeoulBusStationSensor(SeoulBusBase, SensorEntity):
         self._attr_icon = "mdi:bus-stop-uncovered"
 
     @property
-    def state(self):
+    def native_value(self):
         if self.coordinator.api_enabled:
             return "운영중"
         return "업데이트 대기중"
@@ -196,7 +196,7 @@ class SeoulBusSensor(SeoulBusBase, SensorEntity):
         return self._rt_nm if self._rt_nm else self._bus_route_id
 
     @property
-    def state(self):
+    def native_value(self):
         data = self.coordinator.data or {}
         # 꺼져 있던 동안의 예전 값은 스위치를 켠 뒤 새 조회가 끝날 때까지 보이지 않는다
         if data.get("status") != "active":
