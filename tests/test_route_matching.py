@@ -178,3 +178,18 @@ async def test_노선_번호가_없어_ID로_이름이_붙었던_센서는_번�
 
     # Then: 센서 이름이 노선 번호로 바뀐다
     assert hass.states.get(entity_id).name == f"불광역 {ROUTE_NUMBER}"
+
+
+async def test_한글이나_대문자가_든_노선_번호는_entity_id에서_영문_소문자로_바뀐다(hass, aioclient_mock):
+    # Given: include_buses에 한글이 든 번호와 대문자가 든 번호를 넣고
+    aioclient_mock.get(API_URL, text=ok_xml(item_xml("111", "종로05") + item_xml("222", "N62")))
+    entry = make_entry(**{CONF_INCLUDE_BUSES: "종로05,N62"})
+    entry.add_to_hass(hass)
+
+    # When: 설정하면
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Then: entity_id는 README가 안내한 대로 영문 소문자가 된다
+    for suffix in ("jongro05", "n62"):
+        assert hass.states.get(f"sensor.{DOMAIN}_{STATION_ID}_{suffix}") is not None, suffix
